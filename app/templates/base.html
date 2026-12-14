@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title or "AI OPD Assistant" }}</title>
+  <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">
+      <span class="brand-mark">+</span>
+      <span>AI OPD Assistant</span>
+    </a>
+    <nav class="nav">
+      <a href="/register">Register</a>
+      <a href="/opd">AI OPD</a>
+      <a href="/admin">Dashboard</a>
+    </nav>
+  </header>
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+  <script src="/static/js/app.js?v=20260519"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

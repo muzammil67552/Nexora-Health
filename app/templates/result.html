@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="page-shell">
+  <div class="section-head">
+    <p class="eyebrow">AI Diagnosis Result</p>
+    <h1>{{ prescription.predicted_disease if prescription else "Result not found" }}</h1>
+  </div>
+  {% if prescription %}
+  <div class="result-grid">
+    <article class="card stat"><span>Patient</span><strong>{{ patient.name }}</strong></article>
+    <article class="card stat"><span>Confidence</span><strong>{{ prescription.confidence }}%</strong></article>
+    <article class="card stat"><span>Severity</span><strong>{{ prescription.severity }}</strong></article>
+  </div>
+  <article class="form-card">
+    <h2>Precautions</h2>
+    <p>{{ prescription.precautions }}</p>
+    <div class="actions">
+      {% if prescription.pdf_path %}
+      <a class="button primary" href="{{ prescription.pdf_path }}" target="_blank">Open Prescription PDF</a>
+      {% else %}
+      <span class="button secondary">PDF not generated</span>
+      {% endif %}
+      <a class="button secondary" href="/opd?patient_id={{ patient.id }}">New Visit</a>
+    </div>
+  </article>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="hero">
+  <div class="hero-copy">
+    <p class="eyebrow">Clinic-ready virtual OPD workflow</p>
+    <h1>AI OPD Assistant</h1>
+    <p>Register patients, conduct a guided medical interview, analyze symptoms, recommend care, and generate prescription slips from one responsive web app.</p>
+    <div class="actions">
+      <a class="button primary" href="/register">Start Patient Visit</a>
+      <a class="button secondary" href="/login">Admin Login</a>
+    </div>
+  </div>
+  <div class="hero-panel">
+    <div class="metric"><strong>01</strong><span>Patient Intake</span></div>
+    <div class="metric"><strong>02</strong><span>AI Interview</span></div>
+    <div class="metric"><strong>03</strong><span>Diagnosis Support</span></div>
+    <div class="metric"><strong>04</strong><span>Prescription PDF</span></div>
+  </div>
+</section>
+<section class="band">
+  <div class="grid three">
+    <article class="card"><h3>Voice Ready</h3><p>Browser speech-to-text and text-to-speech controls are built into the interview flow.</p></article>
+    <article class="card"><h3>Camera Screening</h3><p>Camera capture is wired for future OpenCV and MediaPipe diagnostic modules.</p></article>
+    <article class="card"><h3>Medical History</h3><p>Patient records, diagnosis outputs, and PDFs are stored for later review.</p></article>
+  </div>
+</section>
+{% endblock %}

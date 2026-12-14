@@ -1,0 +1,11 @@
+disease,symptoms,severity
+Common Cold,runny nose|sneezing|sore throat|mild cough|congestion,Low
+Influenza,fever|body ache|chills|fatigue|cough|headache,Medium
+Migraine,headache|nausea|light sensitivity|vomiting|visual aura,Medium
+Gastritis,stomach pain|burning|nausea|vomiting|acid reflux,Low
+Allergic Rhinitis,sneezing|itchy eyes|runny nose|allergy|nasal congestion,Low
+Bronchitis,cough|phlegm|chest discomfort|mild fever|wheezing,Medium
+Urinary Tract Infection,burning urination|frequent urination|lower abdominal pain|fever,Medium
+Hypertension,headache|dizziness|blurred vision|chest pain|high blood pressure,High
+Diabetes Alert,excessive thirst|frequent urination|weight loss|fatigue|blurred vision,Medium
+Skin Allergy,rash|itching|redness|swelling|hives,Low

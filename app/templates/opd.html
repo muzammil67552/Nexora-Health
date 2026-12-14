@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="page-shell">
+  <div class="section-head">
+    <p class="eyebrow">AI Medical Interview</p>
+    <h1>Screen Symptoms</h1>
+  </div>
+  <div class="opd-layout">
+    <form id="symptomForm" class="form-card">
+      <input type="hidden" name="patient_id" value="{{ patient_id or '' }}">
+      <label>Patient ID<input id="patientIdInput" name="patient_id_visible" type="number" min="1" value="{{ patient_id or '' }}" placeholder="Enter registered patient ID" required></label>
+      <p class="input-help">Register the patient first, then use the patient ID shown in the URL or registration redirect.</p>
+      <label>What symptoms do you have?<textarea name="symptoms_text" id="symptomsText" required rows="5"></textarea></label>
+      <div class="form-grid">
+        <label>Since when?<input name="duration" placeholder="2 days"></label>
+        <label>Pain details<input name="pain" placeholder="Headache, chest pain"></label>
+        <label>Allergies<input name="allergies" placeholder="Penicillin"></label>
+        <label>Previous history<input name="previous_history" placeholder="Asthma"></label>
+      </div>
+      <div class="checks">
+        <label><input type="checkbox" name="fever"> Fever</label>
+        <label><input type="checkbox" name="cough"> Cough</label>
+      </div>
+      <div class="actions compact">
+        <button class="button secondary" type="button" id="guidedInterviewBtn">Ask Questions</button>
+        <button class="button secondary" type="button" id="readBtn">Read Questions</button>
+        <a class="button secondary" href="/register">Register Patient</a>
+        <button class="button primary" type="submit">Generate Diagnosis</button>
+      </div>
+      <p class="form-message" id="diagnosisMessage"></p>
+    </form>
+    <aside class="side-panel">
+      <h2>Camera Screening</h2>
+      <video id="cameraPreview" autoplay playsinline muted></video>
+      <button class="button secondary full" id="cameraBtn" type="button">Start Camera</button>
+      <div class="question-list">
+        <strong>Doctor-style prompts</strong>
+        <span>Any fever?</span>
+        <span>Any cough?</span>
+        <span>Any pain?</span>
+        <span>Any allergies?</span>
+      </div>
+    </aside>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,7 @@
+# Optional advanced AI packages. Install these after the core app is running.
+# Some packages require a compatible Python version and Microsoft C++ Build Tools on Windows.
+openai-whisper==20240930
+opencv-python==4.10.0.84
+mediapipe==0.10.18
+tensorflow==2.18.0
+transformers==4.47.1

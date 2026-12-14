@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="auth-shell">
+  <div class="auth-panel">
+    <div class="auth-copy">
+      <p class="eyebrow">Secure Admin</p>
+      <h1>Clinic Control</h1>
+      <p>Review patients, prescriptions, disease trends, and admin access from one focused workspace.</p>
+    </div>
+    <form class="form-card auth-card" method="post" action="/login">
+      <div class="lock-mark">+</div>
+      <h2>Admin Login</h2>
+      <label>Username<input name="username" required value="admin"></label>
+      <label>Password<input name="password" type="password" required placeholder="admin123"></label>
+      <button class="button primary full" type="submit">Login</button>
+      {% if error %}<p class="form-message error">{{ error }}</p>{% endif %}
+    </form>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,14 @@
+disease,medicine,dosage,precautions,diet
+Common Cold,Paracetamol,500mg every 6-8 hours if fever; max dose per clinician advice,Steam inhalation and hydration; avoid cold exposure,Warm fluids and rest
+Common Cold,Cetirizine,10mg at night if allergy symptoms; avoid driving if drowsy,Do not combine sedating antihistamines without advice,Light meals
+Influenza,Paracetamol,500mg every 6-8 hours if fever; medical review if persistent,Monitor temperature and seek care if breathing worsens,Fluids soups and rest
+Influenza,Oseltamivir,As prescribed within 48 hours for eligible patients,Requires clinician confirmation especially in pregnancy or chronic disease,Soft nutritious meals
+Migraine,Ibuprofen,400mg after food if not contraindicated,Avoid in ulcers kidney disease and pregnancy unless advised,Hydration and dark quiet room
+Migraine,Ondansetron,4mg if nausea as prescribed,Avoid self-medication with frequent headaches,Small frequent meals
+Gastritis,Omeprazole,20mg before breakfast as advised,Avoid NSAIDs spicy food and alcohol,Soft non-spicy diet
+Allergic Rhinitis,Loratadine,10mg once daily,Reduce dust exposure and identify triggers,Normal diet with fluids
+Bronchitis,Salbutamol Inhaler,2 puffs as prescribed for wheezing,Seek urgent care for breathlessness or blue lips,Warm fluids and rest
+Urinary Tract Infection,Oral Antibiotic,As prescribed after urine test,Do not start antibiotics without clinician review,Water intake unless restricted
+Hypertension,Antihypertensive Review,Doctor-guided medication plan,Check BP repeatedly and seek urgent care for chest pain,Low salt balanced diet
+Diabetes Alert,Glucose Evaluation,Medication only after glucose testing,Check random glucose and consult clinician,Low sugar balanced meals
+Skin Allergy,Calamine Lotion,Apply thin layer 2-3 times daily,Avoid scratching and identify allergen,Cool fluids and balanced diet
