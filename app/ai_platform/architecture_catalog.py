@@ -1,0 +1,88 @@
+from typing import Any
+
+
+MODEL_ARCHITECTURE_CATALOG: list[dict[str, Any]] = [
+    {
+        "id": "tfidf_ensemble_baseline",
+        "name": "TF-IDF + Soft-Voting Ensemble (RF + LR + NB)",
+        "family": "traditional_ml",
+        "intended_tasks": ["clinical_classification"],
+        "license": "BSD-3-Clause (scikit-learn)",
+        "commercial_usable": True,
+        "context_limit": "Bag-of-words / n-grams (no sequence limit)",
+        "local_cpu_compatible": True,
+        "training_hardware": "Local CPU (i5 8th Gen, 16 GB RAM)",
+        "inference_hardware": "CPU (<50 MB RAM, <10 ms)",
+        "notes": "Stage 1 baseline. Fast and interpretable, but lacks deep semantic and negation understanding.",
+    },
+    {
+        "id": "pubmedbert",
+        "name": "PubMedBERT (BiomedNLP-BiomedBERT-base-uncased-abstract-fulltext)",
+        "family": "encoder_transformer",
+        "intended_tasks": ["symptom_understanding", "medical_ner", "clinical_classification"],
+        "license": "MIT",
+        "commercial_usable": True,
+        "context_limit": "512 tokens",
+        "local_cpu_compatible": False,
+        "training_hardware": "Cloud GPU (1x T4/L4/A10G 16-24 GB VRAM) for fine-tuning",
+        "inference_hardware": "CPU (ONNX/quantized) or small GPU",
+        "notes": "Recommended primary healthcare NLP encoder: trained from scratch on PubMed biomedical vocabulary, MIT licensed.",
+    },
+    {
+        "id": "clinicalbert",
+        "name": "Bio_ClinicalBERT",
+        "family": "encoder_transformer",
+        "intended_tasks": ["clinical_classification", "medical_ner"],
+        "license": "MIT",
+        "commercial_usable": True,
+        "context_limit": "512 tokens",
+        "local_cpu_compatible": False,
+        "training_hardware": "Cloud GPU (1x 16-24 GB VRAM)",
+        "inference_hardware": "CPU (quantized) or GPU",
+        "notes": "Strong on clinical notes (MIMIC-III derived); requires domain evaluation on outpatient/OPD phrasing.",
+    },
+    {
+        "id": "biobert",
+        "name": "BioBERT v1.1",
+        "family": "encoder_transformer",
+        "intended_tasks": ["medical_ner", "clinical_qa"],
+        "license": "Apache-2.0",
+        "commercial_usable": True,
+        "context_limit": "512 tokens",
+        "local_cpu_compatible": False,
+        "training_hardware": "Cloud GPU (1x 16-24 GB VRAM)",
+        "inference_hardware": "CPU (quantized) or GPU",
+        "notes": "Well-established biomedical NER & QA encoder.",
+    },
+    {
+        "id": "deberta_v3_base",
+        "name": "DeBERTa-v3-base (General Encoder for Fine-Tuning)",
+        "family": "encoder_transformer",
+        "intended_tasks": ["symptom_understanding", "clinical_classification"],
+        "license": "MIT",
+        "commercial_usable": True,
+        "context_limit": "512+ tokens (relative position attention)",
+        "local_cpu_compatible": False,
+        "training_hardware": "Cloud GPU (1x 16-24 GB VRAM)",
+        "inference_hardware": "CPU (quantized) or GPU",
+        "notes": "Strong sequence classification/NLI backbone when paired with curated OPD symptom datasets.",
+    },
+    {
+        "id": "open_weight_llm_peft",
+        "name": "Open-Weight 7B-8B LLM with LoRA/QLoRA (Future Stage)",
+        "family": "decoder_llm_peft",
+        "intended_tasks": ["clinical_qa", "clinical_decision_support"],
+        "license": "Model-specific (must verify Apache-2.0 / Llama / Gemma commercial terms before adoption)",
+        "commercial_usable": False,
+        "context_limit": "8k-32k tokens",
+        "local_cpu_compatible": False,
+        "training_hardware": "Cloud GPU (A100 40/80 GB or multi-GPU for QLoRA/PEFT)",
+        "inference_hardware": "Dedicated GPU server (16-24 GB+ VRAM)",
+        "notes": "Deferred to Stage 4+. Requires strict RAG grounding, license review, and clinical safety evaluation.",
+    },
+]
+
+
+def get_architecture_catalog() -> list[dict[str, Any]]:
+    """Return candidate healthcare AI model architectures and hardware/licensing assessments."""
+    return MODEL_ARCHITECTURE_CATALOG

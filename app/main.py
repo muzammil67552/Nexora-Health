@@ -7,7 +7,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from app.config import BASE_DIR, get_settings
 from app.database.connection import check_database_connection, create_db_and_tables, engine
-from app.routes import api, pages
+from app.routes import api, data_api, mlops_api, pages
 from app.utils.seed import seed_initial_data
 
 
@@ -41,6 +41,8 @@ app.add_middleware(
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
 app.include_router(pages.router)
 app.include_router(api.router)
+app.include_router(data_api.router)
+app.include_router(mlops_api.router)
 
 
 @app.get("/health")

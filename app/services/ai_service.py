@@ -1,11 +1,15 @@
 import csv
-from pathlib import Path
+import logging
 from typing import Any
 
 import joblib
 
+from app.ai_platform.guardrails import assess_clinical_safety
 from app.config import BASE_DIR, get_settings
 from app.services.ai_interface import PredictionResult
+
+
+logger = logging.getLogger(__name__)
 
 
 SEVERITY_KEYWORDS = {
@@ -16,6 +20,7 @@ SEVERITY_KEYWORDS = {
 
 class DiseasePredictor:
     model_name: str = "tfidf-voting-classifier-v1"
+    model_version: str = "1.0.0"
 
     def __init__(self) -> None:
         self.settings = get_settings()
@@ -26,11 +31,28 @@ class DiseasePredictor:
         self._load_model()
 
     def _load_model(self) -> None:
-        if self.settings.model_path.exists() and self.settings.vectorizer_path.exists():
-            self.model = joblib.load(self.settings.model_path)
-            self.vectorizer = joblib.load(self.settings.vectorizer_path)
-            if self.settings.encoder_path.exists():
-                self.encoder = joblib.load(self.settings.encoder_path)
+        base_models_dir = (BASE_DIR / "ai_models").resolve()
+        model_path = self.settings.model_path.resolve()
+        vectorizer_path = self.settings.vectorizer_path.resolve()
+
+        if model_path.parent != base_models_dir or vectorizer_path.parent != base_models_dir:
+            logger.error("Rejected model artifact outside trusted ai_models directory.")
+            return
+
+        if model_path.exists() and vectorizer_path.exists():
+            try:
+                self.model = joblib.load(model_path)
+                self.vectorizer = joblib.load(vectorizer_path)
+                encoder_path = self.settings.encoder_path.resolve()
+                if encoder_path.parent == base_models_dir and encoder_path.exists():
+                    self.encoder = joblib.load(encoder_path)
+            except Exception:
+                logger.warning(
+                    "Unable to load serialized ML artifacts; falling back to explicit rule-based fallback."
+                )
+                self.model = None
+                self.vectorizer = None
+                self.encoder = None
 
     def _load_knowledge_base(self) -> list[dict[str, str]]:
         path = BASE_DIR / "datasets" / "symptoms.csv"
@@ -39,23 +61,56 @@ class DiseasePredictor:
         with path.open(newline="", encoding="utf-8") as file:
             return list(csv.DictReader(file))
 
-    def predict(self, symptoms_text: str) -> PredictionResult:
-        text = symptoms_text.lower()
+    def predict(
+        self,
+        symptoms_text: str,
+        *,
+        duration: str | None = None,
+        allergies: str | None = None,
+    ) -> PredictionResult:
+        cleaned_text = (symptoms_text or "").strip()
+        if len(cleaned_text) < 2:
+            raise ValueError("symptoms_text must contain at least 2 characters.")
+
+        text = cleaned_text.lower()
         if self.model and self.vectorizer:
             features = self.vectorizer.transform([text])
-            disease = self.model.predict(features)[0]
+            disease = str(self.model.predict(features)[0])
             probabilities = getattr(self.model, "predict_proba", lambda _: [[0.72]])(features)[0]
             confidence = round(float(max(probabilities)) * 100, 2)
             active_model = self.model_name
+            active_version = self.model_version
+            is_fallback = False
         else:
             disease, confidence = self._rule_based_prediction(text)
             active_model = "rule-based-fallback-v1"
+            active_version = "fallback-1.0.0"
+            is_fallback = True
+
+        safety = assess_clinical_safety(
+            symptoms_text=cleaned_text,
+            confidence=confidence,
+            duration=duration,
+            allergies=allergies,
+            is_fallback=is_fallback,
+        )
+        severity = self._severity(text, confidence)
+        if safety["urgent_escalation_recommended"]:
+            severity = "High"
 
         return {
             "disease": disease,
             "confidence": confidence,
-            "severity": self._severity(text, confidence),
+            "severity": severity,
             "model_name": active_model,
+            "model_version": active_version,
+            "is_fallback": is_fallback,
+            "confidence_is_calibrated": safety["confidence_is_calibrated"],
+            "requires_clinician_review": safety["requires_clinician_review"],
+            "red_flags_detected": safety["red_flags_detected"],
+            "urgent_escalation_recommended": safety["urgent_escalation_recommended"],
+            "missing_information": safety["missing_information"],
+            "uncertainty_note": safety["uncertainty_note"],
         }
 
     def _rule_based_prediction(self, text: str) -> tuple[str, float]:

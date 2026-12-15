@@ -45,6 +45,12 @@ class Settings(BaseSettings):
     encoder_path: Path = BASE_DIR / "ai_models" / "label_encoder.joblib"
     vectorizer_path: Path = BASE_DIR / "ai_models" / "symptom_vectorizer.joblib"
     prescriptions_dir: Path = BASE_DIR / "storage" / "prescriptions"
+    datasets_storage_dir: Path = BASE_DIR / "storage" / "datasets"
+    ai_storage_dir: Path = BASE_DIR / "storage" / "ai"
+    ai_device: str = "cpu"
+    ai_strict_checksum_verification: bool = True
+    data_pipeline_version: str = "1.0.0"
+    cleaning_config_version: str = "1.0.0"
 
     model_config = SettingsConfigDict(
         env_file=(str(PROJECT_ROOT / ".env"), ".env"),
@@ -67,9 +73,11 @@ class Settings(BaseSettings):
         if not cleaned:
             raise ValueError("DATABASE_URL must not be empty.")
         if cleaned.startswith("postgres://"):
-            cleaned = cleaned.replace("postgres://", "postgresql+psycopg://", 1)
+            cleaned = cleaned.replace("postgres://", "postgresql+pg8000://", 1)
         elif cleaned.startswith("postgresql://"):
-            cleaned = cleaned.replace("postgresql://", "postgresql+psycopg://", 1)
+            cleaned = cleaned.replace("postgresql://", "postgresql+pg8000://", 1)
+        elif cleaned.startswith("postgresql+psycopg://"):
+            cleaned = cleaned.replace("postgresql+psycopg://", "postgresql+pg8000://", 1)
         return cleaned
 
     @field_validator("secret_key")
@@ -94,6 +102,14 @@ class Settings(BaseSettings):
             )
         return cleaned
 
+    @field_validator("ai_device")
+    @classmethod
+    def validate_ai_device(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if normalized not in {"cpu", "cuda", "auto"}:
+            raise ValueError("AI_DEVICE must be one of: cpu, cuda, auto")
+        return normalized
+
     @property
     def is_sqlite(self) -> bool:
         return self.database_url.startswith("sqlite")
@@ -112,6 +128,10 @@ def get_settings() -> Settings:
         if not settings.is_postgresql:
             raise ValueError("APP_ENV=production requires a PostgreSQL DATABASE_URL.")
     settings.prescriptions_dir.mkdir(parents=True, exist_ok=True)
+    for subdir in ("raw", "intermediate", "validated", "releases", "quarantine", "reports", "annotations"):
+        (settings.datasets_storage_dir / subdir).mkdir(parents=True, exist_ok=True)
+    for subdir in ("artifacts", "checkpoints", "experiments", "evaluations"):
+        (settings.ai_storage_dir / subdir).mkdir(parents=True, exist_ok=True)
     (BASE_DIR / "database").mkdir(exist_ok=True)
     (BASE_DIR / "ai_models").mkdir(exist_ok=True)
     return settings

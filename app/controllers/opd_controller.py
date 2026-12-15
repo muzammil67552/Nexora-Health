@@ -16,7 +16,11 @@ def create_diagnosis(session: Session, payload: SymptomCreate) -> tuple[SymptomR
         session.flush()
 
         started = time.perf_counter()
-        prediction = predictor.predict(payload.symptoms_text)
+        prediction = predictor.predict(
+            payload.symptoms_text,
+            duration=payload.duration,
+            allergies=payload.allergies,
+        )
         latency_ms = round((time.perf_counter() - started) * 1000, 2)
 
         medicines = get_medicine_plan(session, prediction["disease"])
@@ -39,6 +43,8 @@ def create_diagnosis(session: Session, payload: SymptomCreate) -> tuple[SymptomR
             confidence=prediction["confidence"],
             severity=prediction["severity"],
             latency_ms=latency_ms,
+            is_fallback=bool(prediction.get("is_fallback", False)),
+            inference_status="fallback" if prediction.get("is_fallback") else "success",
         )
         session.add(inference_record)
 
