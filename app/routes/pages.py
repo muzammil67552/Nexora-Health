@@ -1,16 +1,24 @@
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
-from sqlmodel import Session, func, select
+from sqlmodel import Session, select
 
 from app.config import BASE_DIR
 from app.database.connection import get_session
-from app.models.entities import AdminUser, Patient, Prescription
-from app.utils.security import verify_password
+from app.models.entities import AdminUser, Prescription
+from app.repositories.audit_repository import record_audit_event
+from app.repositories.clinical_repository import get_admin_dashboard_metrics, get_prescription_by_id
+from app.repositories.patient_repository import get_patient_by_id, list_patients_paginated
+from app.utils.security import get_session_user, sanitize_text, verify_password
 
 
 router = APIRouter(tags=["pages"])
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
+
+
+def _is_authenticated_admin(request: Request) -> bool:
+    user = get_session_user(request)
+    return bool(user and user["role"] == "admin")
 
 
 @router.get("/")
@@ -20,8 +28,19 @@ def home(request: Request):
 
 @router.get("/register")
 def register(request: Request, session: Session = Depends(get_session)):
-    patients = session.exec(select(Patient).order_by(Patient.created_at.desc()).limit(25)).all()
-    diagnosed_patient_ids = set(session.exec(select(Prescription.patient_id)).all())
+    if not _is_authenticated_admin(request):
+        return RedirectResponse("/login", status_code=303)
+    patients, _ = list_patients_paginated(session, limit=25, offset=0)
+    patient_ids = [p.id for p in patients if p.id is not None]
+    diagnosed_patient_ids = (
+        set(
+            session.exec(
+                select(Prescription.patient_id).where(Prescription.patient_id.in_(patient_ids))
+            ).all()
+        )
+        if patient_ids
+        else set()
+    )
     patient_rows = [
         {
             "id": patient.id,
@@ -40,14 +59,31 @@ def register(request: Request, session: Session = Depends(get_session)):
 
 @router.get("/opd")
 def opd(request: Request, patient_id: int | None = None):
+    if not _is_authenticated_admin(request):
+        return RedirectResponse("/login", status_code=303)
     return templates.TemplateResponse("opd.html", {"request": request, "patient_id": patient_id})
 
 
 @router.get("/result/{prescription_id}")
 def result(request: Request, prescription_id: int, session: Session = Depends(get_session)):
-    prescription = session.get(Prescription, prescription_id)
-    patient = session.get(Patient, prescription.patient_id) if prescription else None
-    return templates.TemplateResponse("result.html", {"request": request, "prescription": prescription, "patient": patient})
+    if not _is_authenticated_admin(request):
+        return RedirectResponse("/login", status_code=303)
+    prescription = get_prescription_by_id(session, prescription_id) if prescription_id >= 1 else None
+    patient = get_patient_by_id(session, prescription.patient_id) if prescription else None
+    pdf_download_url = (
+        f"/api/prescriptions/{prescription.id}/download"
+        if prescription and prescription.pdf_path
+        else None
+    )
+    return templates.TemplateResponse(
+        "result.html",
+        {
+            "request": request,
+            "prescription": prescription,
+            "patient": patient,
+            "pdf_download_url": pdf_download_url,
+        },
+    )
 
 
 @router.get("/login")
@@ -62,10 +98,31 @@ def login_submit(
     password: str = Form(...),
     session: Session = Depends(get_session),
 ):
-    admin = session.exec(select(AdminUser).where(AdminUser.username == username)).first()
-    if not admin or not verify_password(password, admin.password_hash):
-        return templates.TemplateResponse("login.html", {"request": request, "error": "Invalid credentials"}, status_code=401)
-    request.session["admin"] = username
+    clean_username = sanitize_text(username)
+    admin = session.exec(select(AdminUser).where(AdminUser.username == clean_username)).first()
+    if not admin or not getattr(admin, "is_active", True) or not verify_password(password, admin.password_hash):
+        record_audit_event(
+            session,
+            actor_username=clean_username or "unknown",
+            actor_role="anonymous",
+            action="admin.login",
+            resource_type="admin_user",
+            outcome="denied",
+        )
+        return templates.TemplateResponse(
+            "login.html", {"request": request, "error": "Invalid credentials"}, status_code=401
+        )
+    role = getattr(admin, "role", "admin")
+    request.session["admin"] = admin.username
+    request.session["role"] = role
+    record_audit_event(
+        session,
+        actor_username=admin.username,
+        actor_role=role,
+        action="admin.login",
+        resource_type="admin_user",
+        resource_id=admin.id,
+    )
     return RedirectResponse("/admin", status_code=303)
 
 
@@ -77,32 +134,20 @@ def logout(request: Request):
 
 @router.get("/admin")
 def dashboard(request: Request, session: Session = Depends(get_session)):
-    if not request.session.get("admin"):
+    if not _is_authenticated_admin(request):
         return RedirectResponse("/login", status_code=303)
-    total_patients = session.exec(select(func.count(Patient.id))).one()
-    total_prescriptions = session.exec(select(func.count(Prescription.id))).one()
-    total_admins = session.exec(select(func.count(AdminUser.id))).one()
-    disease_rows = session.exec(
-        select(Prescription.predicted_disease, func.count(Prescription.id)).group_by(Prescription.predicted_disease)
-    ).all()
-    recent_prescriptions = session.exec(
-        select(Prescription, Patient)
-        .join(Patient, Prescription.patient_id == Patient.id)
-        .order_by(Prescription.created_at.desc())
-        .limit(12)
-    ).all()
-    recent_patients = session.exec(select(Patient).order_by(Patient.created_at.desc()).limit(8)).all()
+    metrics = get_admin_dashboard_metrics(session, recent_limit=12)
     admin_users = session.exec(select(AdminUser).order_by(AdminUser.created_at.desc())).all()
     return templates.TemplateResponse(
         "admin.html",
         {
             "request": request,
-            "total_patients": total_patients,
-            "total_prescriptions": total_prescriptions,
-            "total_admins": total_admins,
-            "disease_rows": disease_rows,
-            "recent_prescriptions": recent_prescriptions,
-            "recent_patients": recent_patients,
+            "total_patients": metrics["total_patients"],
+            "total_prescriptions": metrics["total_prescriptions"],
+            "total_admins": metrics["total_admins"],
+            "disease_rows": metrics["diseases"],
+            "recent_prescriptions": metrics["recent_prescriptions"],
+            "recent_patients": metrics["recent_patients"][:8],
             "admin_users": admin_users,
         },
     )

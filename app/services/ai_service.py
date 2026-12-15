@@ -5,6 +5,7 @@ from typing import Any
 import joblib
 
 from app.config import BASE_DIR, get_settings
+from app.services.ai_interface import PredictionResult
 
 
 SEVERITY_KEYWORDS = {
@@ -14,6 +15,8 @@ SEVERITY_KEYWORDS = {
 
 
 class DiseasePredictor:
+    model_name: str = "tfidf-voting-classifier-v1"
+
     def __init__(self) -> None:
         self.settings = get_settings()
         self.model: Any | None = None
@@ -36,20 +39,23 @@ class DiseasePredictor:
         with path.open(newline="", encoding="utf-8") as file:
             return list(csv.DictReader(file))
 
-    def predict(self, symptoms_text: str) -> dict[str, Any]:
+    def predict(self, symptoms_text: str) -> PredictionResult:
         text = symptoms_text.lower()
         if self.model and self.vectorizer:
             features = self.vectorizer.transform([text])
             disease = self.model.predict(features)[0]
             probabilities = getattr(self.model, "predict_proba", lambda _: [[0.72]])(features)[0]
             confidence = round(float(max(probabilities)) * 100, 2)
+            active_model = self.model_name
         else:
             disease, confidence = self._rule_based_prediction(text)
+            active_model = "rule-based-fallback-v1"
 
         return {
             "disease": disease,
             "confidence": confidence,
             "severity": self._severity(text, confidence),
+            "model_name": active_model,
         }
 
     def _rule_based_prediction(self, text: str) -> tuple[str, float]:

@@ -1,29 +1,51 @@
+import time
+
 from sqlmodel import Session
 
-from app.models.entities import Prescription, SymptomRecord
+from app.models.entities import AIInferenceRecord, Prescription, SymptomRecord
 from app.models.schemas import SymptomCreate
 from app.services.ai_service import predictor
 from app.services.medical_service import get_medicine_plan, medicines_to_json, merge_precautions
 
 
 def create_diagnosis(session: Session, payload: SymptomCreate) -> tuple[SymptomRecord, Prescription]:
+    """Persist symptom record, run AI prediction, and create prescription + inference record atomically."""
     symptom = SymptomRecord(**payload.model_dump())
-    session.add(symptom)
-    session.commit()
-    session.refresh(symptom)
+    try:
+        session.add(symptom)
+        session.flush()
 
-    prediction = predictor.predict(payload.symptoms_text)
-    medicines = get_medicine_plan(session, prediction["disease"])
-    prescription = Prescription(
-        patient_id=payload.patient_id,
-        symptom_record_id=symptom.id,
-        predicted_disease=prediction["disease"],
-        confidence=prediction["confidence"],
-        severity=prediction["severity"],
-        medicines_json=medicines_to_json(medicines),
-        precautions=merge_precautions(medicines),
-    )
-    session.add(prescription)
-    session.commit()
-    session.refresh(prescription)
-    return symptom, prescription
+        started = time.perf_counter()
+        prediction = predictor.predict(payload.symptoms_text)
+        latency_ms = round((time.perf_counter() - started) * 1000, 2)
+
+        medicines = get_medicine_plan(session, prediction["disease"])
+        prescription = Prescription(
+            patient_id=payload.patient_id,
+            symptom_record_id=symptom.id,
+            predicted_disease=prediction["disease"],
+            confidence=prediction["confidence"],
+            severity=prediction["severity"],
+            medicines_json=medicines_to_json(medicines),
+            precautions=merge_precautions(medicines),
+        )
+        session.add(prescription)
+        session.flush()
+
+        inference_record = AIInferenceRecord(
+            prescription_id=prescription.id,
+            model_name=prediction["model_name"],
+            predicted_disease=prediction["disease"],
+            confidence=prediction["confidence"],
+            severity=prediction["severity"],
+            latency_ms=latency_ms,
+        )
+        session.add(inference_record)
+
+        session.commit()
+        session.refresh(symptom)
+        session.refresh(prescription)
+        return symptom, prescription
+    except Exception:
+        session.rollback()
+        raise

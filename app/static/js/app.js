@@ -18,19 +18,27 @@ if (patientForm) {
     payload.age = Number(payload.age);
     payload.weight = payload.weight ? Number(payload.weight) : null;
     payload.height = payload.height ? Number(payload.height) : null;
-    const response = await fetch("/api/patients", { method: "POST", headers: jsonHeaders, body: JSON.stringify(payload) });
-    const result = await response.json();
-    if (!response.ok) {
-      message.textContent = result.detail || "Unable to register patient.";
-      return;
-    }
-    showRegisteredPatient(result.patient, result.diagnosed, result.duplicate);
-    upsertPatientRecord(result.patient, result.diagnosed);
-    message.textContent = result.duplicate
-      ? `This phone already exists. Patient ID is ${result.patient.id}.`
-      : `Patient registered successfully. Patient ID is ${result.patient.id}.`;
-    if (!result.duplicate) {
-      patientForm.reset();
+    try {
+      const response = await fetch("/api/patients", { method: "POST", headers: jsonHeaders, body: JSON.stringify(payload) });
+      if (response.status === 401) {
+        window.location.href = "/login";
+        return;
+      }
+      const result = await response.json();
+      if (!response.ok) {
+        message.textContent = formatApiError(result.detail) || "Unable to register patient.";
+        return;
+      }
+      showRegisteredPatient(result.patient, result.diagnosed, result.duplicate);
+      upsertPatientRecord(result.patient, result.diagnosed);
+      message.textContent = result.duplicate
+        ? `This phone already exists. Patient ID is ${result.patient.id}.`
+        : `Patient registered successfully. Patient ID is ${result.patient.id}.`;
+      if (!result.duplicate) {
+        patientForm.reset();
+      }
+    } catch {
+      message.textContent = "Server error while registering patient. Please try again.";
     }
   });
 }
@@ -120,6 +128,10 @@ if (symptomForm) {
     if (submitButton) submitButton.disabled = true;
     try {
       const response = await fetch("/api/diagnosis", { method: "POST", headers: jsonHeaders, body: JSON.stringify(payload) });
+      if (response.status === 401) {
+        window.location.href = "/login";
+        return;
+      }
       const result = await response.json();
       if (!response.ok) {
         message.textContent = result.detail === "Patient not found"

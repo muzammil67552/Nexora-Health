@@ -14,9 +14,10 @@
   <article class="form-card">
     <h2>Precautions</h2>
     <p>{{ prescription.precautions }}</p>
+    <p class="input-help">Clinical decision-support only: a licensed clinician must review before treatment.</p>
     <div class="actions">
-      {% if prescription.pdf_path %}
-      <a class="button primary" href="{{ prescription.pdf_path }}" target="_blank">Open Prescription PDF</a>
+      {% if pdf_download_url %}
+      <a class="button primary" href="{{ pdf_download_url }}" target="_blank">Open Prescription PDF</a>
       {% else %}
       <span class="button secondary">PDF not generated</span>
       {% endif %}

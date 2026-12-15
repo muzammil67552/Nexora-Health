@@ -10,8 +10,8 @@
     <form class="form-card auth-card" method="post" action="/login">
       <div class="lock-mark">+</div>
       <h2>Admin Login</h2>
-      <label>Username<input name="username" required value="admin"></label>
-      <label>Password<input name="password" type="password" required placeholder="admin123"></label>
+      <label>Username<input name="username" required autocomplete="username" placeholder="Enter username"></label>
+      <label>Password<input name="password" type="password" required autocomplete="current-password" placeholder="Enter password"></label>
       <button class="button primary full" type="submit">Login</button>
       {% if error %}<p class="form-message error">{{ error }}</p>{% endif %}
     </form>

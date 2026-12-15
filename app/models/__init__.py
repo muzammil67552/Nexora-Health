@@ -1,3 +1,21 @@
-from app.models.entities import AdminUser, Medicine, Patient, Prescription, SymptomRecord
+from app.models.entities import (
+    AIInferenceRecord,
+    AIModelVersion,
+    AdminUser,
+    AuditEvent,
+    Medicine,
+    Patient,
+    Prescription,
+    SymptomRecord,
+)
 
-__all__ = ["AdminUser", "Medicine", "Patient", "Prescription", "SymptomRecord"]
+__all__ = [
+    "AIInferenceRecord",
+    "AIModelVersion",
+    "AdminUser",
+    "AuditEvent",
+    "Medicine",
+    "Patient",
+    "Prescription",
+    "SymptomRecord",
+]

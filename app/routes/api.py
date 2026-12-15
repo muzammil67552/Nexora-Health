@@ -1,72 +1,167 @@
 import logging
 
-from fastapi import APIRouter, Body, Depends, HTTPException
-from fastapi.responses import RedirectResponse
-from sqlmodel import Session, func, select
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, status
+from fastapi.responses import FileResponse
+from sqlmodel import Session, select
 
 from app.controllers.opd_controller import create_diagnosis
 from app.database.connection import get_session
-from app.models.entities import AdminUser, Patient, Prescription, SymptomRecord
-from app.models.schemas import LoginRequest, PatientCreate, SymptomCreate
+from app.models.entities import AdminUser, Patient, Prescription
+from app.models.schemas import (
+    LoginRequest,
+    LoginResponse,
+    PaginatedPatientsResponse,
+    PatientCreate,
+    PatientHistoryResponse,
+    PatientRead,
+    PatientRegistrationResponse,
+    PrescriptionDetailResponse,
+    PrescriptionRead,
+    SymptomCreate,
+    SymptomRead,
+)
+from app.repositories.audit_repository import record_audit_event
+from app.repositories.clinical_repository import (
+    get_admin_dashboard_metrics,
+    get_latest_patient_prescription,
+    get_prescription_by_id,
+    get_symptom_by_id,
+    list_patient_prescriptions_paginated,
+)
+from app.repositories.patient_repository import (
+    get_patient_by_id,
+    get_patient_by_phone,
+    list_patients_paginated,
+    patient_has_prescription,
+    search_patients_paginated,
+)
 from app.services.medical_service import medicines_from_json
-from app.services.pdf_service import generate_patient_report_pdf, generate_prescription_pdf
+from app.services.pdf_service import (
+    generate_patient_report_pdf,
+    generate_prescription_pdf,
+    resolve_safe_prescription_path,
+)
 from app.services.vision_service import camera_screening_status
 from app.services.voice_service import speech_to_text_ready
-from app.utils.security import sanitize_text, verify_password
+from app.utils.security import require_admin_api, sanitize_text, verify_password
 
 
 router = APIRouter(prefix="/api", tags=["api"])
 logger = logging.getLogger(__name__)
 
 
-@router.post("/patients")
-def register_patient(payload: PatientCreate, session: Session = Depends(get_session)):
-    existing = session.exec(select(Patient).where(Patient.phone == payload.phone)).first()
+@router.get("/patients", response_model=PaginatedPatientsResponse)
+def list_patients(
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    session: Session = Depends(get_session),
+    actor: str = Depends(require_admin_api),
+):
+    items, total = list_patients_paginated(session, limit=limit, offset=offset)
+    record_audit_event(
+        session,
+        actor_username=actor,
+        actor_role="admin",
+        action="patient.list",
+        resource_type="patient",
+    )
+    return PaginatedPatientsResponse(
+        items=[PatientRead.model_validate(item) for item in items],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.post("/patients", response_model=PatientRegistrationResponse)
+def register_patient(
+    payload: PatientCreate,
+    session: Session = Depends(get_session),
+    actor: str = Depends(require_admin_api),
+):
+    clean_phone = sanitize_text(payload.phone)
+    existing = get_patient_by_phone(session, clean_phone)
     if existing:
-        diagnosed = session.exec(select(Prescription.id).where(Prescription.patient_id == existing.id)).first() is not None
-        return {"patient": existing, "duplicate": True, "diagnosed": diagnosed}
+        diagnosed = patient_has_prescription(session, existing.id)
+        return PatientRegistrationResponse(
+            patient=PatientRead.model_validate(existing),
+            duplicate=True,
+            diagnosed=diagnosed,
+        )
+
     data = payload.model_dump()
     for key in ["name", "gender", "phone", "existing_diseases", "blood_group"]:
         data[key] = sanitize_text(data.get(key))
+
     patient = Patient(**data)
-    session.add(patient)
-    session.commit()
-    session.refresh(patient)
-    return {"patient": patient, "duplicate": False, "diagnosed": False}
-
-
-@router.post("/diagnosis")
-def submit_symptoms(raw_payload: dict = Body(...), session: Session = Depends(get_session)):
-    payload = _normalize_symptom_payload(raw_payload)
-    patient = session.get(Patient, payload.patient_id)
-    if not patient:
-        raise HTTPException(status_code=404, detail="Patient not found")
-    clean_payload = payload.model_copy(
-        update={
-            "symptoms_text": sanitize_text(payload.symptoms_text),
-            "duration": sanitize_text(payload.duration),
-            "pain": sanitize_text(payload.pain),
-            "allergies": sanitize_text(payload.allergies),
-            "previous_history": sanitize_text(payload.previous_history),
-        }
-    )
     try:
-        symptom, prescription = create_diagnosis(session, clean_payload)
-    except Exception as exc:
+        session.add(patient)
+        session.commit()
+        session.refresh(patient)
+    except Exception:
+        session.rollback()
+        logger.exception("Failed to register patient.")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unable to register patient at this time.",
+        )
+
+    record_audit_event(
+        session,
+        actor_username=actor,
+        actor_role="admin",
+        action="patient.create",
+        resource_type="patient",
+        resource_id=patient.id,
+    )
+    return PatientRegistrationResponse(
+        patient=PatientRead.model_validate(patient),
+        duplicate=False,
+        diagnosed=False,
+    )
+
+
+@router.post("/diagnosis", response_model=PrescriptionDetailResponse)
+def submit_symptoms(
+    raw_payload: dict = Body(...),
+    session: Session = Depends(get_session),
+    actor: str = Depends(require_admin_api),
+):
+    payload = _normalize_symptom_payload(raw_payload)
+    patient = get_patient_by_id(session, payload.patient_id)
+    if not patient:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Patient not found")
+
+    try:
+        symptom, prescription = create_diagnosis(session, payload)
+    except Exception:
         logger.exception("Diagnosis creation failed for patient_id=%s", payload.patient_id)
-        raise HTTPException(status_code=500, detail=f"Diagnosis engine failed: {exc}") from exc
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unable to complete diagnosis. Please try again.",
+        )
 
     try:
         prescription.pdf_path = generate_prescription_pdf(patient, symptom, prescription)
         session.add(prescription)
         session.commit()
         session.refresh(prescription)
-    except Exception as exc:
+    except Exception:
+        session.rollback()
         logger.exception("Prescription PDF generation failed for prescription_id=%s", prescription.id)
         prescription.pdf_path = ""
         session.add(prescription)
         session.commit()
         session.refresh(prescription)
+
+    record_audit_event(
+        session,
+        actor_username=actor,
+        actor_role="admin",
+        action="diagnosis.create",
+        resource_type="prescription",
+        resource_id=prescription.id,
+    )
     return _prescription_response(patient, symptom, prescription)
 
 
@@ -78,9 +173,12 @@ def _normalize_symptom_payload(raw_payload: dict) -> SymptomCreate:
 
     symptoms_text = sanitize_text(raw_payload.get("symptoms_text"))
     if patient_id < 1:
-        raise HTTPException(status_code=400, detail="Valid patient ID is required")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Valid patient ID is required")
     if len(symptoms_text) < 2:
-        raise HTTPException(status_code=400, detail="Symptoms are required before diagnosis")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Symptoms are required before diagnosis",
+        )
 
     return SymptomCreate(
         patient_id=patient_id,
@@ -102,81 +200,212 @@ def _to_bool(value) -> bool:
     return bool(value)
 
 
-@router.get("/prescriptions/{prescription_id}")
-def get_prescription(prescription_id: int, session: Session = Depends(get_session)):
-    prescription = session.get(Prescription, prescription_id)
+@router.get("/prescriptions/{prescription_id}", response_model=PrescriptionDetailResponse)
+def get_prescription(
+    prescription_id: int,
+    session: Session = Depends(get_session),
+    actor: str = Depends(require_admin_api),
+):
+    if prescription_id < 1:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid prescription ID")
+    prescription = get_prescription_by_id(session, prescription_id)
     if not prescription:
-        raise HTTPException(status_code=404, detail="Prescription not found")
-    patient = session.get(Patient, prescription.patient_id)
-    symptom = session.get(SymptomRecord, prescription.symptom_record_id)
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Prescription not found")
+    patient = get_patient_by_id(session, prescription.patient_id)
+    symptom = get_symptom_by_id(session, prescription.symptom_record_id)
+    if not patient or not symptom:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Associated clinical record not found")
+
+    record_audit_event(
+        session,
+        actor_username=actor,
+        actor_role="admin",
+        action="prescription.view",
+        resource_type="prescription",
+        resource_id=prescription.id,
+    )
     return _prescription_response(patient, symptom, prescription)
 
 
-@router.get("/patients/{patient_id}/history")
-def patient_history(patient_id: int, session: Session = Depends(get_session)):
-    patient = session.get(Patient, patient_id)
+@router.get("/prescriptions/{prescription_id}/download")
+def download_prescription_pdf(
+    prescription_id: int,
+    session: Session = Depends(get_session),
+    actor: str = Depends(require_admin_api),
+):
+    if prescription_id < 1:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid prescription ID")
+    prescription = get_prescription_by_id(session, prescription_id)
+    if not prescription:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Prescription not found")
+
+    filename = f"prescription_{prescription.id}_{prescription.patient_id}.pdf"
+    try:
+        pdf_file = resolve_safe_prescription_path(filename)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid document reference")
+
+    if not pdf_file.exists():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Prescription PDF not found")
+
+    record_audit_event(
+        session,
+        actor_username=actor,
+        actor_role="admin",
+        action="prescription.download",
+        resource_type="prescription",
+        resource_id=prescription.id,
+    )
+    return FileResponse(path=str(pdf_file), media_type="application/pdf", filename=pdf_file.name)
+
+
+@router.get("/patients/{patient_id}/history", response_model=PatientHistoryResponse)
+def patient_history(
+    patient_id: int,
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    session: Session = Depends(get_session),
+    actor: str = Depends(require_admin_api),
+):
+    if patient_id < 1:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid patient ID")
+    patient = get_patient_by_id(session, patient_id)
     if not patient:
-        raise HTTPException(status_code=404, detail="Patient not found")
-    prescriptions = session.exec(
-        select(Prescription).where(Prescription.patient_id == patient_id).order_by(Prescription.created_at.desc())
-    ).all()
-    return {"patient": patient, "prescriptions": prescriptions}
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Patient not found")
+    prescriptions, total = list_patient_prescriptions_paginated(
+        session, patient_id, limit=limit, offset=offset
+    )
+    record_audit_event(
+        session,
+        actor_username=actor,
+        actor_role="admin",
+        action="patient.history.view",
+        resource_type="patient",
+        resource_id=patient_id,
+    )
+    return PatientHistoryResponse(
+        patient=PatientRead.model_validate(patient),
+        prescriptions=[PrescriptionRead.model_validate(item) for item in prescriptions],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.get("/patients/{patient_id}/download")
-def download_patient_report(patient_id: int, session: Session = Depends(get_session)):
-    patient = session.get(Patient, patient_id)
+def download_patient_report(
+    patient_id: int,
+    session: Session = Depends(get_session),
+    actor: str = Depends(require_admin_api),
+):
+    if patient_id < 1:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid patient ID")
+    patient = get_patient_by_id(session, patient_id)
     if not patient:
-        raise HTTPException(status_code=404, detail="Patient not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Patient not found")
 
-    latest_prescription = session.exec(
-        select(Prescription)
-        .where(Prescription.patient_id == patient_id)
-        .order_by(Prescription.created_at.desc())
-        .limit(1)
-    ).first()
-    latest_symptom = session.get(SymptomRecord, latest_prescription.symptom_record_id) if latest_prescription else None
-    report_path = generate_patient_report_pdf(patient, latest_symptom, latest_prescription)
-    return RedirectResponse(report_path)
+    latest_prescription = get_latest_patient_prescription(session, patient_id)
+    latest_symptom = (
+        get_symptom_by_id(session, latest_prescription.symptom_record_id) if latest_prescription else None
+    )
+    try:
+        report_path = generate_patient_report_pdf(patient, latest_symptom, latest_prescription)
+    except Exception:
+        logger.exception("Patient report PDF generation failed for patient_id=%s", patient_id)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unable to generate patient report.",
+        )
+
+    record_audit_event(
+        session,
+        actor_username=actor,
+        actor_role="admin",
+        action="patient.report.download",
+        resource_type="patient",
+        resource_id=patient_id,
+    )
+    return FileResponse(path=str(report_path), media_type="application/pdf", filename=report_path.name)
 
 
-@router.get("/patients/search/{query}")
-def search_patients(query: str, session: Session = Depends(get_session)):
-    like = f"%{query}%"
-    patients = session.exec(select(Patient).where((Patient.name.like(like)) | (Patient.phone.like(like))).limit(20)).all()
-    return {"patients": patients}
+@router.get("/patients/search/{query}", response_model=PaginatedPatientsResponse)
+def search_patients(
+    query: str,
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    session: Session = Depends(get_session),
+    actor: str = Depends(require_admin_api),
+):
+    clean_query = sanitize_text(query)
+    if not clean_query:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Search query is required")
+    items, total = search_patients_paginated(session, clean_query, limit=limit, offset=offset)
+    record_audit_event(
+        session,
+        actor_username=actor,
+        actor_role="admin",
+        action="patient.search",
+        resource_type="patient",
+    )
+    return PaginatedPatientsResponse(
+        items=[PatientRead.model_validate(item) for item in items],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
 
 
-@router.post("/admin/login")
-def admin_login(payload: LoginRequest, session: Session = Depends(get_session)):
-    admin = session.exec(select(AdminUser).where(AdminUser.username == payload.username)).first()
-    if not admin or not verify_password(payload.password, admin.password_hash):
-        raise HTTPException(status_code=401, detail="Invalid username or password")
-    return {"ok": True, "username": admin.username}
+@router.post("/admin/login", response_model=LoginResponse)
+def admin_login(
+    request: Request,
+    payload: LoginRequest,
+    session: Session = Depends(get_session),
+):
+    username = sanitize_text(payload.username)
+    admin = session.exec(select(AdminUser).where(AdminUser.username == username)).first()
+    if not admin or not getattr(admin, "is_active", True) or not verify_password(payload.password, admin.password_hash):
+        record_audit_event(
+            session,
+            actor_username=username or "unknown",
+            actor_role="anonymous",
+            action="admin.login",
+            resource_type="admin_user",
+            outcome="denied",
+        )
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username or password")
+
+    role = getattr(admin, "role", "admin")
+    request.session["admin"] = admin.username
+    request.session["role"] = role
+    record_audit_event(
+        session,
+        actor_username=admin.username,
+        actor_role=role,
+        action="admin.login",
+        resource_type="admin_user",
+        resource_id=admin.id,
+    )
+    return LoginResponse(ok=True, username=admin.username, role=role)
+
+
+@router.post("/admin/logout")
+def admin_logout(request: Request):
+    request.session.clear()
+    return {"ok": True}
 
 
 @router.get("/admin/metrics")
-def admin_metrics(session: Session = Depends(get_session)):
-    total_patients = session.exec(select(func.count(Patient.id))).one()
-    total_prescriptions = session.exec(select(func.count(Prescription.id))).one()
-    total_admins = session.exec(select(func.count(AdminUser.id))).one()
-    diseases = session.exec(
-        select(Prescription.predicted_disease, func.count(Prescription.id))
-        .group_by(Prescription.predicted_disease)
-        .order_by(func.count(Prescription.id).desc())
-    ).all()
-    recent = session.exec(
-        select(Prescription, Patient)
-        .join(Patient, Prescription.patient_id == Patient.id)
-        .order_by(Prescription.created_at.desc())
-        .limit(10)
-    ).all()
-    recent_patients = session.exec(select(Patient).order_by(Patient.created_at.desc()).limit(10)).all()
+def admin_metrics(
+    limit: int = Query(default=10, ge=1, le=50),
+    session: Session = Depends(get_session),
+    _: str = Depends(require_admin_api),
+):
+    metrics = get_admin_dashboard_metrics(session, recent_limit=limit)
     return {
-        "total_patients": total_patients,
-        "total_prescriptions": total_prescriptions,
-        "total_admins": total_admins,
-        "diseases": [{"name": name, "count": count} for name, count in diseases],
+        "total_patients": metrics["total_patients"],
+        "total_prescriptions": metrics["total_prescriptions"],
+        "total_admins": metrics["total_admins"],
+        "diseases": [{"name": name, "count": count} for name, count in metrics["diseases"]],
         "recent_prescriptions": [
             {
                 "id": prescription.id,
@@ -187,9 +416,9 @@ def admin_metrics(session: Session = Depends(get_session)):
                 "confidence": prescription.confidence,
                 "created_at": prescription.created_at,
             }
-            for prescription, patient in recent
+            for prescription, patient in metrics["recent_prescriptions"]
         ],
-        "recent_patients": recent_patients,
+        "recent_patients": [PatientRead.model_validate(item) for item in metrics["recent_patients"]],
     }
 
 
@@ -203,10 +432,12 @@ def camera_status():
     return camera_screening_status()
 
 
-def _prescription_response(patient: Patient, symptom: SymptomRecord, prescription: Prescription):
-    return {
-        "patient": patient,
-        "symptom": symptom,
-        "prescription": prescription,
-        "medicines": medicines_from_json(prescription.medicines_json),
-    }
+def _prescription_response(
+    patient: Patient, symptom: SymptomRecord, prescription: Prescription
+) -> PrescriptionDetailResponse:
+    return PrescriptionDetailResponse(
+        patient=PatientRead.model_validate(patient),
+        symptom=SymptomRead.model_validate(symptom),
+        prescription=PrescriptionRead.model_validate(prescription),
+        medicines=medicines_from_json(prescription.medicines_json),
+    )
