@@ -67,4 +67,10 @@ class EvaluationReportRead(BaseModel):
     red_flag_recall: Optional[float] = None
     clinician_reviewed: bool
     reviewer_id: Optional[str] = None
+    review_notes: Optional[str] = None
     created_at: datetime
+
+
+class EvaluationReviewRequest(BaseModel):
+    clinician_reviewed: bool = True
+    review_notes: Optional[str] = Field(default=None, max_length=1000)

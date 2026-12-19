@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -129,3 +129,23 @@ class LoginResponse(BaseModel):
     ok: bool
     username: str
     role: str
+
+
+class PrescriptionReviewRequest(BaseModel):
+    status: Literal["reviewed", "needs_correction", "rejected"] = "reviewed"
+
+
+class StaffUserCreate(BaseModel):
+    username: str = Field(min_length=3, max_length=120, pattern=r"^[a-zA-Z0-9_.-]+$")
+    password: str = Field(min_length=10, max_length=200)
+    role: Literal["admin", "clinician"] = "clinician"
+
+
+class StaffUserRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    username: str
+    role: str
+    is_active: bool
+    created_at: datetime

@@ -1,9 +1,12 @@
 import logging
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlmodel import Session, func, select
 
 from app.ai_platform.architecture_catalog import get_architecture_catalog
+from app.ai_platform.baseline_trainer import run_stage1_baseline_experiment
+from app.ai_platform.cloud_export import export_cloud_training_bundle
 from app.ai_platform.config_schema import TrainingConfig
 from app.ai_platform.dataset_loader import load_approved_dataset_partitions
 from app.ai_platform.registry import (
@@ -22,12 +25,14 @@ from app.database.connection import get_session
 from app.models.entities import AIModelVersion, EvaluationReport, TrainingExperiment
 from app.models.mlops_schemas import (
     EvaluationReportRead,
+    EvaluationReviewRequest,
     ExperimentRead,
     ModelVersionRead,
     ModelVersionRegister,
 )
 from app.repositories.audit_repository import record_audit_event
-from app.utils.security import require_admin_api
+from app.services.ai_service import predictor
+from app.utils.security import require_admin_api, require_clinical_staff_api
 
 
 router = APIRouter(prefix="/api/mlops", tags=["mlops"])
@@ -108,6 +113,66 @@ def list_experiments(
         "limit": limit,
         "offset": offset,
     }
+
+
+@router.post("/experiments/{experiment_id}/run-baseline")
+def run_baseline_experiment(
+    experiment_id: int,
+    session: Session = Depends(get_session),
+    actor: str = Depends(require_admin_api),
+):
+    experiment = session.get(TrainingExperiment, experiment_id)
+    if not experiment:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Training experiment not found.")
+    try:
+        result = run_stage1_baseline_experiment(
+            session,
+            experiment=experiment,
+            actor_username=actor,
+        )
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except Exception:
+        logger.exception("Baseline training failed for experiment_id=%s", experiment_id)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Baseline experiment execution failed.",
+        )
+
+    record_audit_event(
+        session,
+        actor_username=actor,
+        actor_role="admin",
+        action="mlops.experiment.run_baseline",
+        resource_type="training_experiment",
+        resource_id=experiment_id,
+    )
+    return result
+
+
+@router.post("/experiments/{experiment_id}/export-bundle")
+def export_experiment_bundle(
+    experiment_id: int,
+    session: Session = Depends(get_session),
+    actor: str = Depends(require_admin_api),
+):
+    experiment = session.get(TrainingExperiment, experiment_id)
+    if not experiment:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Training experiment not found.")
+    try:
+        result = export_cloud_training_bundle(session, experiment=experiment)
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    record_audit_event(
+        session,
+        actor_username=actor,
+        actor_role="admin",
+        action="mlops.experiment.export_bundle",
+        resource_type="training_experiment",
+        resource_id=experiment_id,
+    )
+    return result
 
 
 @router.post("/models", response_model=ModelVersionRead, status_code=status.HTTP_201_CREATED)
@@ -220,6 +285,7 @@ def activate_model(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Model version not found.")
     try:
         updated = activate_model_version(session, model=model)
+        predictor.reload_from_registry(session)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
@@ -247,6 +313,7 @@ def rollback_model(
         rolled_back = rollback_to_previous_approved(
             session, task_type=model.task_type, current_model_id=model.id
         )
+        predictor.reload_from_registry(session)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
@@ -259,6 +326,33 @@ def rollback_model(
         resource_id=rolled_back.id,
     )
     return ModelVersionRead.model_validate(rolled_back)
+
+
+@router.post("/evaluations/{report_id}/review", response_model=EvaluationReportRead)
+def review_evaluation_report(
+    report_id: int,
+    payload: EvaluationReviewRequest,
+    session: Session = Depends(get_session),
+    staff: dict[str, str] = Depends(require_clinical_staff_api),
+):
+    report = session.get(EvaluationReport, report_id)
+    if not report:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Evaluation report not found.")
+    report.clinician_reviewed = payload.clinician_reviewed
+    report.reviewer_id = staff["username"]
+    report.review_notes = payload.review_notes
+    session.add(report)
+    session.commit()
+    session.refresh(report)
+    record_audit_event(
+        session,
+        actor_username=staff["username"],
+        actor_role=staff["role"],
+        action="mlops.evaluation.review",
+        resource_type="evaluation_report",
+        resource_id=report.id,
+    )
+    return EvaluationReportRead.model_validate(report)
 
 
 @router.get("/models/{model_id}/evaluations")

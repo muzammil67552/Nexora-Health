@@ -1,4 +1,5 @@
 import logging
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse
@@ -18,6 +19,9 @@ from app.models.schemas import (
     PatientRegistrationResponse,
     PrescriptionDetailResponse,
     PrescriptionRead,
+    PrescriptionReviewRequest,
+    StaffUserCreate,
+    StaffUserRead,
     SymptomCreate,
     SymptomRead,
 )
@@ -44,7 +48,13 @@ from app.services.pdf_service import (
 )
 from app.services.vision_service import camera_screening_status
 from app.services.voice_service import speech_to_text_ready
-from app.utils.security import require_admin_api, sanitize_text, verify_password
+from app.utils.security import (
+    hash_password,
+    require_admin_api,
+    require_clinical_staff_api,
+    sanitize_text,
+    verify_password,
+)
 
 
 router = APIRouter(prefix="/api", tags=["api"])
@@ -56,13 +66,13 @@ def list_patients(
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     session: Session = Depends(get_session),
-    actor: str = Depends(require_admin_api),
+    staff: dict[str, str] = Depends(require_clinical_staff_api),
 ):
     items, total = list_patients_paginated(session, limit=limit, offset=offset)
     record_audit_event(
         session,
-        actor_username=actor,
-        actor_role="admin",
+        actor_username=staff["username"],
+        actor_role=staff["role"],
         action="patient.list",
         resource_type="patient",
     )
@@ -78,7 +88,7 @@ def list_patients(
 def register_patient(
     payload: PatientCreate,
     session: Session = Depends(get_session),
-    actor: str = Depends(require_admin_api),
+    staff: dict[str, str] = Depends(require_clinical_staff_api),
 ):
     clean_phone = sanitize_text(payload.phone)
     existing = get_patient_by_phone(session, clean_phone)
@@ -109,8 +119,8 @@ def register_patient(
 
     record_audit_event(
         session,
-        actor_username=actor,
-        actor_role="admin",
+        actor_username=staff["username"],
+        actor_role=staff["role"],
         action="patient.create",
         resource_type="patient",
         resource_id=patient.id,
@@ -126,7 +136,7 @@ def register_patient(
 def submit_symptoms(
     raw_payload: dict = Body(...),
     session: Session = Depends(get_session),
-    actor: str = Depends(require_admin_api),
+    staff: dict[str, str] = Depends(require_clinical_staff_api),
 ):
     payload = _normalize_symptom_payload(raw_payload)
     patient = get_patient_by_id(session, payload.patient_id)
@@ -157,8 +167,8 @@ def submit_symptoms(
 
     record_audit_event(
         session,
-        actor_username=actor,
-        actor_role="admin",
+        actor_username=staff["username"],
+        actor_role=staff["role"],
         action="diagnosis.create",
         resource_type="prescription",
         resource_id=prescription.id,
@@ -214,7 +224,7 @@ def _to_bool(value) -> bool:
 def get_prescription(
     prescription_id: int,
     session: Session = Depends(get_session),
-    actor: str = Depends(require_admin_api),
+    staff: dict[str, str] = Depends(require_clinical_staff_api),
 ):
     if prescription_id < 1:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid prescription ID")
@@ -228,8 +238,8 @@ def get_prescription(
 
     record_audit_event(
         session,
-        actor_username=actor,
-        actor_role="admin",
+        actor_username=staff["username"],
+        actor_role=staff["role"],
         action="prescription.view",
         resource_type="prescription",
         resource_id=prescription.id,
@@ -237,11 +247,44 @@ def get_prescription(
     return _prescription_response(patient, symptom, prescription)
 
 
+@router.post("/prescriptions/{prescription_id}/review", response_model=PrescriptionRead)
+def review_prescription(
+    prescription_id: int,
+    payload: PrescriptionReviewRequest,
+    session: Session = Depends(get_session),
+    staff: dict[str, str] = Depends(require_clinical_staff_api),
+):
+    if prescription_id < 1:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid prescription ID")
+    prescription = get_prescription_by_id(session, prescription_id)
+    if not prescription:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Prescription not found")
+
+    now = datetime.now(timezone.utc)
+    prescription.status = payload.status
+    prescription.reviewed_by = staff["username"]
+    prescription.reviewed_at = now
+    prescription.updated_at = now
+    session.add(prescription)
+    session.commit()
+    session.refresh(prescription)
+
+    record_audit_event(
+        session,
+        actor_username=staff["username"],
+        actor_role=staff["role"],
+        action="prescription.review",
+        resource_type="prescription",
+        resource_id=prescription.id,
+    )
+    return PrescriptionRead.model_validate(prescription)
+
+
 @router.get("/prescriptions/{prescription_id}/download")
 def download_prescription_pdf(
     prescription_id: int,
     session: Session = Depends(get_session),
-    actor: str = Depends(require_admin_api),
+    staff: dict[str, str] = Depends(require_clinical_staff_api),
 ):
     if prescription_id < 1:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid prescription ID")
@@ -260,8 +303,8 @@ def download_prescription_pdf(
 
     record_audit_event(
         session,
-        actor_username=actor,
-        actor_role="admin",
+        actor_username=staff["username"],
+        actor_role=staff["role"],
         action="prescription.download",
         resource_type="prescription",
         resource_id=prescription.id,
@@ -275,7 +318,7 @@ def patient_history(
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     session: Session = Depends(get_session),
-    actor: str = Depends(require_admin_api),
+    staff: dict[str, str] = Depends(require_clinical_staff_api),
 ):
     if patient_id < 1:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid patient ID")
@@ -287,8 +330,8 @@ def patient_history(
     )
     record_audit_event(
         session,
-        actor_username=actor,
-        actor_role="admin",
+        actor_username=staff["username"],
+        actor_role=staff["role"],
         action="patient.history.view",
         resource_type="patient",
         resource_id=patient_id,
@@ -306,7 +349,7 @@ def patient_history(
 def download_patient_report(
     patient_id: int,
     session: Session = Depends(get_session),
-    actor: str = Depends(require_admin_api),
+    staff: dict[str, str] = Depends(require_clinical_staff_api),
 ):
     if patient_id < 1:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid patient ID")
@@ -329,8 +372,8 @@ def download_patient_report(
 
     record_audit_event(
         session,
-        actor_username=actor,
-        actor_role="admin",
+        actor_username=staff["username"],
+        actor_role=staff["role"],
         action="patient.report.download",
         resource_type="patient",
         resource_id=patient_id,
@@ -344,7 +387,7 @@ def search_patients(
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     session: Session = Depends(get_session),
-    actor: str = Depends(require_admin_api),
+    staff: dict[str, str] = Depends(require_clinical_staff_api),
 ):
     clean_query = sanitize_text(query)
     if not clean_query:
@@ -352,8 +395,8 @@ def search_patients(
     items, total = search_patients_paginated(session, clean_query, limit=limit, offset=offset)
     record_audit_event(
         session,
-        actor_username=actor,
-        actor_role="admin",
+        actor_username=staff["username"],
+        actor_role=staff["role"],
         action="patient.search",
         resource_type="patient",
     )
@@ -402,6 +445,37 @@ def admin_login(
 def admin_logout(request: Request):
     request.session.clear()
     return {"ok": True}
+
+
+@router.post("/admin/users", response_model=StaffUserRead, status_code=status.HTTP_201_CREATED)
+def create_staff_user(
+    payload: StaffUserCreate,
+    session: Session = Depends(get_session),
+    actor: str = Depends(require_admin_api),
+):
+    clean_username = sanitize_text(payload.username)
+    existing = session.exec(select(AdminUser).where(AdminUser.username == clean_username)).first()
+    if existing:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username already exists.")
+
+    user = AdminUser(
+        username=clean_username,
+        password_hash=hash_password(payload.password),
+        role=payload.role,
+        is_active=True,
+    )
+    session.add(user)
+    session.commit()
+    session.refresh(user)
+    record_audit_event(
+        session,
+        actor_username=actor,
+        actor_role="admin",
+        action="admin.user.create",
+        resource_type="admin_user",
+        resource_id=user.id,
+    )
+    return StaffUserRead.model_validate(user)
 
 
 @router.get("/admin/metrics")

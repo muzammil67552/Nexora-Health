@@ -7,6 +7,7 @@ class PredictionResult(TypedDict):
     severity: str
     model_name: str
     model_version: NotRequired[str]
+    model_version_id: NotRequired[int | None]
     is_fallback: NotRequired[bool]
     confidence_is_calibrated: NotRequired[bool]
     requires_clinician_review: NotRequired[bool]

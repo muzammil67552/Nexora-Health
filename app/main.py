@@ -8,6 +8,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from app.config import BASE_DIR, get_settings
 from app.database.connection import check_database_connection, create_db_and_tables, engine
 from app.routes import api, data_api, mlops_api, pages
+from app.services.ai_service import predictor
 from app.utils.seed import seed_initial_data
 
 
@@ -20,6 +21,10 @@ async def lifespan(_: FastAPI):
         create_db_and_tables()
     with Session(engine) as session:
         seed_initial_data(session)
+        try:
+            predictor.reload_from_registry(session)
+        except Exception:
+            pass
     yield
 
 

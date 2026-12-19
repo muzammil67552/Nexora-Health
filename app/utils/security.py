@@ -5,6 +5,7 @@ from passlib.context import CryptContext
 
 
 password_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+CLINICAL_ROLES = {"admin", "clinician"}
 
 
 def hash_password(password: str) -> str:
@@ -35,7 +36,7 @@ def get_session_user(request: Request) -> dict[str, str] | None:
 
 
 def require_admin_api(request: Request) -> str:
-    """FastAPI dependency enforcing an authenticated admin session for API endpoints."""
+    """FastAPI dependency enforcing an authenticated admin session for administrative APIs."""
     user = get_session_user(request)
     if not user:
         raise HTTPException(
@@ -48,3 +49,19 @@ def require_admin_api(request: Request) -> str:
             detail="Admin authorization required",
         )
     return user["username"]
+
+
+def require_clinical_staff_api(request: Request) -> dict[str, str]:
+    """FastAPI dependency allowing authenticated admin or clinician staff for OPD clinical APIs."""
+    user = get_session_user(request)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required",
+        )
+    if user["role"] not in CLINICAL_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Clinical staff authorization required",
+        )
+    return user

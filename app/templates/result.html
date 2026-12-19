@@ -1,28 +1,80 @@
 {% extends "base.html" %}
 {% block content %}
 <section class="page-shell">
-  <div class="section-head">
-    <p class="eyebrow">AI Diagnosis Result</p>
-    <h1>{{ prescription.predicted_disease if prescription else "Result not found" }}</h1>
+  <div class="section-head row">
+    <div>
+      <p class="eyebrow">AI Decision-Support Result</p>
+      <h1>{{ prescription.predicted_disease if prescription else "Result not found" }}</h1>
+    </div>
+    {% if prescription %}
+    <span class="status-pill {{ 'diagnosed' if prescription.status == 'reviewed' else 'pending' }}" id="prescriptionReviewStatus">
+      {{ "Clinician Reviewed" if prescription.status == "reviewed" else "Pending Clinician Review" }}
+    </span>
+    {% endif %}
   </div>
   {% if prescription %}
+  {% if safety and safety.urgent_escalation_recommended %}
+  <div class="alert-banner danger">
+    <strong>Urgent Red-Flag Alert:</strong> Detected {{ safety.red_flags_detected | join(", ") }}. Immediate clinician evaluation is recommended.
+  </div>
+  {% endif %}
   <div class="result-grid">
     <article class="card stat"><span>Patient</span><strong>{{ patient.name }}</strong></article>
-    <article class="card stat"><span>Confidence</span><strong>{{ prescription.confidence }}%</strong></article>
+    <article class="card stat"><span>Model Confidence</span><strong>{{ prescription.confidence }}%</strong><small>Uncalibrated decision-support score</small></article>
     <article class="card stat"><span>Severity</span><strong>{{ prescription.severity }}</strong></article>
   </div>
-  <article class="form-card">
-    <h2>Precautions</h2>
+  <article class="form-card stack-card">
+    <h2>Clinical Guidance &amp; Precautions</h2>
     <p>{{ prescription.precautions }}</p>
-    <p class="input-help">Clinical decision-support only: a licensed clinician must review before treatment.</p>
+    {% if safety %}
+    <p class="input-help">{{ safety.uncertainty_note }}</p>
+    {% if safety.missing_information %}
+    <p class="input-help"><strong>Missing context:</strong> {{ safety.missing_information | join(", ") }}</p>
+    {% endif %}
+    {% endif %}
+
+    <h2>Recommended Medicines &amp; Diet</h2>
+    <div class="responsive-table">
+      <table>
+        <thead>
+          <tr>
+            <th>Medicine</th>
+            <th>Dosage</th>
+            <th>Precautions</th>
+            <th>Diet / Rest</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for med in medicines %}
+          <tr>
+            <td><strong>{{ med.name }}</strong></td>
+            <td>{{ med.dosage }}</td>
+            <td>{{ med.precautions }}</td>
+            <td>{{ med.diet }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="4" class="empty-cell">No medicine recommendations available.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
     <div class="actions">
       {% if pdf_download_url %}
       <a class="button primary" href="{{ pdf_download_url }}" target="_blank">Open Prescription PDF</a>
       {% else %}
       <span class="button secondary">PDF not generated</span>
       {% endif %}
+      {% if prescription.status != "reviewed" %}
+      <button class="button secondary" type="button" id="markReviewedBtn" data-prescription-id="{{ prescription.id }}">Mark Clinician Reviewed</button>
+      {% endif %}
       <a class="button secondary" href="/opd?patient_id={{ patient.id }}">New Visit</a>
     </div>
+    <p class="form-message" id="reviewMessage">
+      {% if prescription.reviewed_by %}
+      Reviewed by {{ prescription.reviewed_by }}{% if prescription.reviewed_at %} on {{ prescription.reviewed_at.strftime("%d %b %Y %H:%M UTC") }}{% endif %}.
+      {% endif %}
+    </p>
   </article>
   {% endif %}
 </section>

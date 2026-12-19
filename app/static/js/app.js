@@ -250,3 +250,107 @@ if (cameraBtn) {
     }
   });
 }
+
+const markReviewedBtn = document.querySelector("#markReviewedBtn");
+if (markReviewedBtn) {
+  markReviewedBtn.addEventListener("click", async () => {
+    const prescriptionId = markReviewedBtn.dataset.prescriptionId;
+    const message = document.querySelector("#reviewMessage");
+    const pill = document.querySelector("#prescriptionReviewStatus");
+    markReviewedBtn.disabled = true;
+    try {
+      const response = await fetch(`/api/prescriptions/${prescriptionId}/review`, {
+        method: "POST",
+        headers: jsonHeaders,
+        body: JSON.stringify({ status: "reviewed" }),
+      });
+      if (response.status === 401) {
+        window.location.href = "/login";
+        return;
+      }
+      const result = await response.json();
+      if (!response.ok) {
+        message.textContent = formatApiError(result.detail) || "Unable to update review status.";
+        markReviewedBtn.disabled = false;
+        return;
+      }
+      if (pill) {
+        pill.textContent = "Clinician Reviewed";
+        pill.className = "status-pill diagnosed";
+      }
+      message.textContent = `Reviewed by ${result.reviewed_by}.`;
+      markReviewedBtn.remove();
+    } catch {
+      message.textContent = "Server error while saving clinician review.";
+      markReviewedBtn.disabled = false;
+    }
+  });
+}
+
+const staffCreateForm = document.querySelector("#staffCreateForm");
+if (staffCreateForm) {
+  staffCreateForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const message = document.querySelector("#staffCreateMessage");
+    const payload = serializeForm(staffCreateForm);
+    try {
+      const response = await fetch("/api/admin/users", {
+        method: "POST",
+        headers: jsonHeaders,
+        body: JSON.stringify(payload),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        message.textContent = formatApiError(result.detail) || "Unable to create staff account.";
+        return;
+      }
+      message.textContent = `Created ${result.role} account '${result.username}'. Refresh to view.`;
+      staffCreateForm.reset();
+    } catch {
+      message.textContent = "Server error while creating staff account.";
+    }
+  });
+}
+
+async function handleAdminAction(button, url, bodyObj) {
+  const message = document.querySelector("#adminActionMessage");
+  button.disabled = true;
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: jsonHeaders,
+      body: bodyObj ? JSON.stringify(bodyObj) : undefined,
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      if (message) message.textContent = formatApiError(result.detail) || "Action failed.";
+      button.disabled = false;
+      return;
+    }
+    window.location.reload();
+  } catch {
+    if (message) message.textContent = "Server error while running action.";
+    button.disabled = false;
+  }
+}
+
+for (const btn of document.querySelectorAll(".approve-source-btn")) {
+  btn.addEventListener("click", () => {
+    handleAdminAction(btn, `/api/data/sources/${btn.dataset.sourceId}/approve`, {
+      verification_status: "verified",
+      approval_status: "approved",
+    });
+  });
+}
+
+for (const btn of document.querySelectorAll(".approve-model-btn")) {
+  btn.addEventListener("click", () => {
+    handleAdminAction(btn, `/api/mlops/models/${btn.dataset.modelId}/approve`);
+  });
+}
+
+for (const btn of document.querySelectorAll(".activate-model-btn")) {
+  btn.addEventListener("click", () => {
+    handleAdminAction(btn, `/api/mlops/models/${btn.dataset.modelId}/activate`);
+  });
+}

@@ -38,6 +38,7 @@ def create_diagnosis(session: Session, payload: SymptomCreate) -> tuple[SymptomR
 
         inference_record = AIInferenceRecord(
             prescription_id=prescription.id,
+            model_version_id=prediction.get("model_version_id"),
             model_name=prediction["model_name"],
             predicted_disease=prediction["disease"],
             confidence=prediction["confidence"],

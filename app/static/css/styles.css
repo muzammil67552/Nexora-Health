@@ -442,7 +442,30 @@ tbody tr:hover {
   to { opacity: 1; transform: translateY(0); }
 }
 
+.alert-banner {
+  margin-bottom: 18px;
+  padding: 14px 16px;
+  border-radius: 8px;
+  font-weight: 650;
+}
+.alert-banner.danger {
+  color: #7a271a;
+  background: #fef3f2;
+  border: 1px solid #fecdca;
+}
+.stack-card {
+  display: grid;
+  gap: 14px;
+}
+.inline-admin-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto auto;
+  gap: 10px;
+  margin-top: 14px;
+}
+
 @media (max-width: 860px) {
+  .inline-admin-form { grid-template-columns: 1fr; }
   .hero, .opd-layout, .dashboard-grid, .registration-layout, .auth-panel { grid-template-columns: 1fr; }
   .three, .result-grid, .form-grid { grid-template-columns: 1fr; }
   .nav { gap: 10px; font-size: 14px; }
