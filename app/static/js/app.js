@@ -361,6 +361,12 @@ for (const btn of document.querySelectorAll(".run-baseline-btn")) {
   });
 }
 
+for (const btn of document.querySelectorAll(".export-bundle-btn")) {
+  btn.addEventListener("click", () => {
+    handleAdminAction(btn, `/api/mlops/experiments/${btn.dataset.experimentId}/export-bundle`);
+  });
+}
+
 for (const btn of document.querySelectorAll(".review-eval-btn")) {
   btn.addEventListener("click", () => {
     handleAdminAction(btn, `/api/mlops/evaluations/${btn.dataset.reportId}/review`, {

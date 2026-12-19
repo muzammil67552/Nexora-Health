@@ -7,6 +7,7 @@ from sqlmodel import Session, func, select
 from app.ai_platform.architecture_catalog import get_architecture_catalog
 from app.ai_platform.baseline_trainer import run_stage1_baseline_experiment
 from app.ai_platform.cloud_export import export_cloud_training_bundle
+from app.ai_platform.cloud_import import import_cloud_training_result
 from app.ai_platform.config_schema import TrainingConfig
 from app.ai_platform.dataset_loader import load_approved_dataset_partitions
 from app.ai_platform.registry import (
@@ -24,6 +25,7 @@ from app.ai_platform.training_engine import (
 from app.database.connection import get_session
 from app.models.entities import AIModelVersion, EvaluationReport, TrainingExperiment
 from app.models.mlops_schemas import (
+    CloudResultImportRequest,
     EvaluationReportRead,
     EvaluationReviewRequest,
     ExperimentRead,
@@ -228,6 +230,37 @@ def register_model_version(
         resource_id=model.id,
     )
     return ModelVersionRead.model_validate(model)
+
+
+@router.post("/models/import-cloud-result", status_code=status.HTTP_201_CREATED)
+def import_cloud_result(
+    payload: CloudResultImportRequest,
+    session: Session = Depends(get_session),
+    actor: str = Depends(require_admin_api),
+):
+    try:
+        result = import_cloud_training_result(
+            session,
+            experiment_code=payload.experiment_code,
+            model_name=payload.model_name,
+            model_version=payload.model_version,
+            artifact_zip_filename=payload.artifact_zip_filename,
+            evaluation_report_filename=payload.evaluation_report_filename,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    record_audit_event(
+        session,
+        actor_username=actor,
+        actor_role="admin",
+        action="mlops.model.import_cloud_result",
+        resource_type="ai_model_version",
+        resource_id=result["model_version_id"],
+    )
+    return result
 
 
 @router.get("/models")

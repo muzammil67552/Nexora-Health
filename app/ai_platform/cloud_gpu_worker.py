@@ -51,11 +51,21 @@ def _load_jsonl(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
-def run_cloud_finetuning(bundle_dir: Path, output_dir: Path, *, allow_cpu: bool = False) -> dict[str, Any]:
+def run_cloud_finetuning(
+    bundle_dir: Path,
+    output_dir: Path,
+    *,
+    allow_cpu: bool = False,
+    eval_test: bool = False,
+) -> dict[str, Any]:
     """Fine-tune an encoder transformer (PubMedBERT / ClinicalBERT / DeBERTa) on an exported bundle."""
     import torch  # type: ignore
     from torch.utils.data import DataLoader, Dataset  # type: ignore
-    from transformers import AutoModelForSequenceClassification, AutoTokenizer  # type: ignore
+    from transformers import (  # type: ignore
+        AutoModelForSequenceClassification,
+        AutoTokenizer,
+        get_scheduler,
+    )
 
     manifest = verify_bundle_integrity(bundle_dir)
     config = json.loads((bundle_dir / "training_config.json").read_text(encoding="utf-8"))
@@ -66,6 +76,7 @@ def run_cloud_finetuning(bundle_dir: Path, output_dir: Path, *, allow_cpu: bool 
         raise RuntimeError("CUDA GPU not detected. Run on a cloud GPU or pass --allow-cpu for smoke testing.")
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    use_amp = device.type == "cuda"
     torch.manual_seed(int(config.get("random_seed", 42)))
 
     train_rows = _load_jsonl(bundle_dir / "train.jsonl")
@@ -98,48 +109,83 @@ def run_cloud_finetuning(bundle_dir: Path, output_dir: Path, *, allow_cpu: bool 
             item["labels"] = self.labels[idx]
             return item
 
-    train_loader = DataLoader(_TextDataset(train_rows), batch_size=int(config.get("batch_size", 16)), shuffle=True)
-    val_loader = DataLoader(_TextDataset(val_rows), batch_size=int(config.get("batch_size", 16)), shuffle=False)
+    batch_size = int(config.get("batch_size", 16))
+    num_epochs = int(config.get("num_epochs", 3))
+    train_loader = DataLoader(_TextDataset(train_rows), batch_size=batch_size, shuffle=True)
+    val_loader = DataLoader(_TextDataset(val_rows), batch_size=batch_size, shuffle=False)
 
     optimizer = torch.optim.AdamW(model.parameters(), lr=float(config.get("learning_rate", 3e-5)))
-    started = time.perf_counter()
-
-    model.train()
-    for _ in range(int(config.get("num_epochs", 3))):
-        for batch in train_loader:
-            optimizer.zero_grad()
-            batch = {k: v.to(device) for k, v in batch.items()}
-            outputs = model(**batch)
-            outputs.loss.backward()
-            optimizer.step()
-
-    model.eval()
-    y_true: list[str] = []
-    y_pred: list[str] = []
-    y_prob_max: list[float] = []
-    with torch.no_grad():
-        for batch in val_loader:
-            labels = batch["labels"].tolist()
-            inputs = {k: v.to(device) for k, v in batch.items() if k != "labels"}
-            logits = model(**inputs).logits
-            probs = torch.softmax(logits, dim=-1).cpu()
-            preds = torch.argmax(probs, dim=-1).tolist()
-            max_probs = torch.max(probs, dim=-1).values.tolist()
-            y_true.extend(id_to_label[i] for i in labels)
-            y_pred.extend(id_to_label[i] for i in preds)
-            y_prob_max.extend(float(p) for p in max_probs)
-
-    eval_metrics = evaluate_classification_predictions(
-        y_true=y_true,
-        y_pred=y_pred,
-        split_partition="validation",
-        y_prob_max=y_prob_max,
+    total_steps = max(len(train_loader) * num_epochs, 1)
+    scheduler_name = config.get("scheduler", "linear")
+    scheduler = (
+        get_scheduler(scheduler_name, optimizer=optimizer, num_warmup_steps=0, num_training_steps=total_steps)
+        if scheduler_name != "none"
+        else None
     )
+    scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
 
     output_dir.mkdir(parents=True, exist_ok=True)
     weights_dir = output_dir / "model_weights"
-    model.save_pretrained(weights_dir)
-    tokenizer.save_pretrained(weights_dir)
+    weights_dir.mkdir(parents=True, exist_ok=True)
+
+    def _evaluate_loader(loader: DataLoader, split_name: str) -> dict[str, Any]:
+        model.eval()
+        y_true: list[str] = []
+        y_pred: list[str] = []
+        y_prob_max: list[float] = []
+        with torch.no_grad():
+            for batch in loader:
+                labels = batch["labels"].tolist()
+                inputs = {k: v.to(device) for k, v in batch.items() if k != "labels"}
+                logits = model(**inputs).logits
+                probs = torch.softmax(logits, dim=-1).cpu()
+                preds = torch.argmax(probs, dim=-1).tolist()
+                max_probs = torch.max(probs, dim=-1).values.tolist()
+                y_true.extend(id_to_label[i] for i in labels)
+                y_pred.extend(id_to_label[i] for i in preds)
+                y_prob_max.extend(float(p) for p in max_probs)
+        return evaluate_classification_predictions(
+            y_true=y_true,
+            y_pred=y_pred,
+            split_partition=split_name,
+            y_prob_max=y_prob_max,
+        )
+
+    started = time.perf_counter()
+    best_macro_f1 = -1.0
+    best_val_metrics: dict[str, Any] = {}
+
+    for _ in range(num_epochs):
+        model.train()
+        for batch in train_loader:
+            optimizer.zero_grad()
+            batch = {k: v.to(device) for k, v in batch.items()}
+            with torch.amp.autocast("cuda", enabled=use_amp):
+                outputs = model(**batch)
+                loss = outputs.loss
+            scaler.scale(loss).backward()
+            scaler.unscale_(optimizer)
+            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+            scaler.step(optimizer)
+            scaler.update()
+            if scheduler is not None:
+                scheduler.step()
+
+        val_metrics = _evaluate_loader(val_loader, "validation")
+        if val_metrics["macro_f1"] >= best_macro_f1:
+            best_macro_f1 = val_metrics["macro_f1"]
+            best_val_metrics = val_metrics
+            model.save_pretrained(weights_dir)
+            tokenizer.save_pretrained(weights_dir)
+
+    (weights_dir / "label_map.json").write_text(json.dumps(label_to_id, indent=2), encoding="utf-8")
+
+    test_metrics = None
+    if eval_test and (bundle_dir / "test.jsonl").exists():
+        test_rows = _load_jsonl(bundle_dir / "test.jsonl")
+        if test_rows:
+            test_loader = DataLoader(_TextDataset(test_rows), batch_size=batch_size, shuffle=False)
+            test_metrics = _evaluate_loader(test_loader, "test")
 
     archive_path = Path(shutil.make_archive(str(output_dir / manifest["experiment_code"]), "zip", weights_dir))
     artifact_checksum = _sha256_file(archive_path)
@@ -151,7 +197,8 @@ def run_cloud_finetuning(bundle_dir: Path, output_dir: Path, *, allow_cpu: bool 
         "duration_seconds": round(time.perf_counter() - started, 2),
         "artifact_archive": archive_path.name,
         "artifact_checksum_sha256": artifact_checksum,
-        "evaluation": eval_metrics,
+        "evaluation": best_val_metrics,
+        "test_evaluation": test_metrics,
     }
     (output_dir / "evaluation_report.json").write_text(
         json.dumps(result_summary, indent=2), encoding="utf-8"
@@ -164,8 +211,14 @@ def main() -> None:
     parser.add_argument("--bundle", required=True, type=Path, help="Path to exported training bundle")
     parser.add_argument("--output", required=True, type=Path, help="Path to save weights & evaluation report")
     parser.add_argument("--allow-cpu", action="store_true", help="Allow CPU execution for smoke checks")
+    parser.add_argument("--eval-test", action="store_true", help="Also evaluate final model on test.jsonl")
     args = parser.parse_args()
-    summary = run_cloud_finetuning(args.bundle, args.output, allow_cpu=args.allow_cpu)
+    summary = run_cloud_finetuning(
+        args.bundle,
+        args.output,
+        allow_cpu=args.allow_cpu,
+        eval_test=args.eval_test,
+    )
     print(json.dumps(summary, indent=2))
 
 

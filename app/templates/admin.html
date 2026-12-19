@@ -84,6 +84,8 @@
           {{ exp.status }}
           {% if exp.status == "prepared" and exp.model_family == "traditional_ml" %}
           <button class="table-action run-baseline-btn" type="button" data-experiment-id="{{ exp.id }}">Run Baseline</button>
+          {% elif exp.model_family == "encoder_transformer" %}
+          <button class="table-action export-bundle-btn" type="button" data-experiment-id="{{ exp.id }}">Export Bundle</button>
           {% endif %}
         </small>
       </div>

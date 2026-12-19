@@ -74,3 +74,11 @@ class EvaluationReportRead(BaseModel):
 class EvaluationReviewRequest(BaseModel):
     clinician_reviewed: bool = True
     review_notes: Optional[str] = Field(default=None, max_length=1000)
+
+
+class CloudResultImportRequest(BaseModel):
+    experiment_code: str = Field(min_length=3, max_length=80)
+    model_name: str = Field(min_length=2, max_length=120)
+    model_version: str = Field(min_length=1, max_length=60)
+    artifact_zip_filename: str = Field(min_length=5, max_length=200)
+    evaluation_report_filename: str = Field(min_length=5, max_length=200)
