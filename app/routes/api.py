@@ -2,6 +2,7 @@ import logging
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse
+from pydantic import ValidationError
 from sqlmodel import Session, select
 
 from app.controllers.opd_controller import create_diagnosis
@@ -180,16 +181,25 @@ def _normalize_symptom_payload(raw_payload: dict) -> SymptomCreate:
             detail="Symptoms are required before diagnosis",
         )
 
-    return SymptomCreate(
-        patient_id=patient_id,
-        symptoms_text=symptoms_text,
-        duration=sanitize_text(raw_payload.get("duration")),
-        fever=_to_bool(raw_payload.get("fever")),
-        cough=_to_bool(raw_payload.get("cough")),
-        pain=sanitize_text(raw_payload.get("pain")),
-        allergies=sanitize_text(raw_payload.get("allergies")),
-        previous_history=sanitize_text(raw_payload.get("previous_history")),
-    )
+    try:
+        return SymptomCreate(
+            patient_id=patient_id,
+            symptoms_text=symptoms_text,
+            duration=sanitize_text(raw_payload.get("duration")),
+            fever=_to_bool(raw_payload.get("fever")),
+            cough=_to_bool(raw_payload.get("cough")),
+            pain=sanitize_text(raw_payload.get("pain")),
+            allergies=sanitize_text(raw_payload.get("allergies")),
+            previous_history=sanitize_text(raw_payload.get("previous_history")),
+        )
+    except ValidationError as exc:
+        first_err = exc.errors()[0]
+        field = ".".join(str(loc) for loc in first_err.get("loc", []))
+        msg = first_err.get("msg", "Invalid input")
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"{field}: {msg}" if field else msg,
+        ) from exc
 
 
 def _to_bool(value) -> bool:

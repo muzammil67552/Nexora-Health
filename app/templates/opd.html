@@ -10,12 +10,12 @@
       <input type="hidden" name="patient_id" value="{{ patient_id or '' }}">
       <label>Patient ID<input id="patientIdInput" name="patient_id_visible" type="number" min="1" value="{{ patient_id or '' }}" placeholder="Enter registered patient ID" required></label>
       <p class="input-help">Register the patient first, then use the patient ID shown in the URL or registration redirect.</p>
-      <label>What symptoms do you have?<textarea name="symptoms_text" id="symptomsText" required rows="5"></textarea></label>
+      <label>What symptoms do you have?<textarea name="symptoms_text" id="symptomsText" required maxlength="2000" rows="5"></textarea></label>
       <div class="form-grid">
-        <label>Since when?<input name="duration" placeholder="2 days"></label>
-        <label>Pain details<input name="pain" placeholder="Headache, chest pain"></label>
-        <label>Allergies<input name="allergies" placeholder="Penicillin"></label>
-        <label>Previous history<input name="previous_history" placeholder="Asthma"></label>
+        <label>Since when?<input name="duration" maxlength="120" placeholder="2 days"></label>
+        <label>Pain details<input name="pain" maxlength="240" placeholder="Headache, chest pain"></label>
+        <label>Allergies<input name="allergies" maxlength="240" placeholder="Penicillin"></label>
+        <label>Previous history<input name="previous_history" maxlength="500" placeholder="Asthma"></label>
       </div>
       <div class="checks">
         <label><input type="checkbox" name="fever"> Fever</label>

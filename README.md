@@ -29,7 +29,7 @@ Optional advanced AI packages can be installed later:
 pip install -r app\requirements-ai-optional.txt
 ```
 
-Whisper, TensorFlow, OpenCV, and MediaPipe may require a compatible Python version and Microsoft C++ Build Tools on Windows.
+Whisper, TensorFlow, OpenCV, and MediaPipe may require a compatible` Python version and Microsoft C++ Build Tools on Windows.
 
 ## Train Model
 
@@ -146,3 +146,8 @@ Change the default credentials and `SECRET_KEY` before production use.
 
 
 uvicorn app.main:app --reload
+
+cd /d e:\UIni\ai-opd-system
+alembic current
+alembic upgrade head
+python run.py
