@@ -11,6 +11,7 @@ from app.models.entities import (
     AIModelVersion,
     AdminUser,
     DatasetSource,
+    EvaluationReport,
     Prescription,
     TrainingExperiment,
 )
@@ -184,6 +185,17 @@ def dashboard(request: Request, session: Session = Depends(get_session)):
     experiments = session.exec(
         select(TrainingExperiment).order_by(TrainingExperiment.created_at.desc()).limit(10)
     ).all()
+    latest_evals: dict[int, EvaluationReport] = {}
+    for mv in model_versions:
+        if mv.id is not None:
+            ev = session.exec(
+                select(EvaluationReport)
+                .where(EvaluationReport.model_version_id == mv.id)
+                .order_by(EvaluationReport.created_at.desc())
+                .limit(1)
+            ).first()
+            if ev:
+                latest_evals[mv.id] = ev
     return templates.TemplateResponse(
         "admin.html",
         {
@@ -199,5 +211,6 @@ def dashboard(request: Request, session: Session = Depends(get_session)):
             "dataset_sources": dataset_sources,
             "model_versions": model_versions,
             "experiments": experiments,
+            "latest_evals": latest_evals,
         },
     )

@@ -77,15 +77,36 @@
     <article class="form-card dashboard-card">
       <h2>AI Model Registry &amp; Experiments</h2>
       <div class="history-row"><span>Tracked Experiments</span><strong>{{ experiments | length }}</strong></div>
-      {% for model in model_versions %}
+      {% for exp in experiments %}
       <div class="history-row">
-        <span>{{ model.name }} v{{ model.version }} ({{ model.status }})</span>
+        <span>Exp: {{ exp.experiment_code }} ({{ exp.model_family }})</span>
+        <small>
+          {{ exp.status }}
+          {% if exp.status == "prepared" and exp.model_family == "traditional_ml" %}
+          <button class="table-action run-baseline-btn" type="button" data-experiment-id="{{ exp.id }}">Run Baseline</button>
+          {% endif %}
+        </small>
+      </div>
+      {% endfor %}
+      {% for model in model_versions %}
+      {% set eval_rep = latest_evals.get(model.id) %}
+      <div class="history-row">
+        <span>
+          {{ model.name }} v{{ model.version }} ({{ model.status }})
+          {% if eval_rep %}
+          &middot; Acc {{ (eval_rep.accuracy * 100) | round(1) }}% / F1 {{ (eval_rep.macro_f1 * 100) | round(1) }}%
+          {% endif %}
+        </span>
         <small>
           {{ "ACTIVE" if model.is_active else model.approval_status }}
-          {% if model.approval_status != "approved" %}
+          {% if eval_rep and not eval_rep.clinician_reviewed %}
+          <button class="table-action review-eval-btn" type="button" data-report-id="{{ eval_rep.id }}">Review Eval</button>
+          {% elif model.approval_status != "approved" %}
           <button class="table-action approve-model-btn" type="button" data-model-id="{{ model.id }}">Approve</button>
           {% elif not model.is_active %}
           <button class="table-action activate-model-btn" type="button" data-model-id="{{ model.id }}">Activate</button>
+          {% else %}
+          <button class="table-action rollback-model-btn" type="button" data-model-id="{{ model.id }}">Rollback</button>
           {% endif %}
         </small>
       </div>

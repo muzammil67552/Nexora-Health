@@ -354,3 +354,24 @@ for (const btn of document.querySelectorAll(".activate-model-btn")) {
     handleAdminAction(btn, `/api/mlops/models/${btn.dataset.modelId}/activate`);
   });
 }
+
+for (const btn of document.querySelectorAll(".run-baseline-btn")) {
+  btn.addEventListener("click", () => {
+    handleAdminAction(btn, `/api/mlops/experiments/${btn.dataset.experimentId}/run-baseline`);
+  });
+}
+
+for (const btn of document.querySelectorAll(".review-eval-btn")) {
+  btn.addEventListener("click", () => {
+    handleAdminAction(btn, `/api/mlops/evaluations/${btn.dataset.reportId}/review`, {
+      clinician_reviewed: true,
+      review_notes: "Reviewed via Admin Dashboard",
+    });
+  });
+}
+
+for (const btn of document.querySelectorAll(".rollback-model-btn")) {
+  btn.addEventListener("click", () => {
+    handleAdminAction(btn, `/api/mlops/models/${btn.dataset.modelId}/rollback`);
+  });
+}

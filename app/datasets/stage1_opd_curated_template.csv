@@ -1,0 +1,41 @@
+title_or_concept,symptoms_text,subject_group_key,label_origin,severity,duration
+Common Cold,runny nose sneezing and mild sore throat,cc_grp_1,patient_reported,low,2 days
+Common Cold,nasal congestion watery eyes and frequent sneezing,cc_grp_2,patient_reported,low,3 days
+Common Cold,scratchy throat mild cough and blocked nose,cc_grp_3,patient_reported,low,1 day
+Common Cold,sneezing clear nasal discharge and mild fatigue,cc_grp_4,patient_reported,low,2 days
+Influenza,high fever body ache chills and severe fatigue,flu_grp_1,patient_reported,medium,2 days
+Influenza,sudden fever headache muscle pain and dry cough,flu_grp_2,patient_reported,medium,3 days
+Influenza,chills high temperature weakness and sore throat,flu_grp_3,patient_reported,medium,2 days
+Influenza,feverish with body aches tiredness and cough,flu_grp_4,patient_reported,medium,4 days
+Migraine,throbbing one sided headache nausea and light sensitivity,mig_grp_1,patient_reported,medium,1 day
+Migraine,severe headache visual aura and sensitivity to bright light,mig_grp_2,patient_reported,medium,6 hours
+Migraine,pulsating headache with vomiting and sound sensitivity,mig_grp_3,patient_reported,medium,1 day
+Migraine,recurring headache nausea and blurred visual spots,mig_grp_4,patient_reported,medium,12 hours
+Gastritis,burning stomach pain nausea and acid reflux after meals,gas_grp_1,patient_reported,low,3 days
+Gastritis,upper abdominal burning bloating and sour burping,gas_grp_2,patient_reported,low,2 days
+Gastritis,stomach ache indigestion nausea and loss of appetite,gas_grp_3,patient_reported,low,4 days
+Gastritis,epigastric burning sensation vomiting and acidity,gas_grp_4,patient_reported,low,2 days
+Allergic Rhinitis,frequent sneezing itchy watery eyes and nasal allergy,ar_grp_1,patient_reported,low,5 days
+Allergic Rhinitis,dust triggered sneezing itchy nose and congestion,ar_grp_2,patient_reported,low,1 week
+Allergic Rhinitis,pollen allergy runny nose and itchy throat,ar_grp_3,patient_reported,low,4 days
+Allergic Rhinitis,allergic sneezing clear discharge and itchy eyes,ar_grp_4,patient_reported,low,3 days
+Bronchitis,persistent cough with yellow phlegm and chest discomfort,bro_grp_1,patient_reported,medium,5 days
+Bronchitis,productive cough wheezing mild fever and chest tightness,bro_grp_2,patient_reported,medium,1 week
+Bronchitis,deep cough with mucus shortness of breath on exertion,bro_grp_3,patient_reported,medium,6 days
+Bronchitis,wet cough phlegm wheezing and fatigue,bro_grp_4,patient_reported,medium,4 days
+Urinary Tract Infection,burning urination frequent urge and lower abdominal pain,uti_grp_1,patient_reported,medium,2 days
+Urinary Tract Infection,painful urination cloudy urine and mild fever,uti_grp_2,patient_reported,medium,3 days
+Urinary Tract Infection,frequent painful urination and pelvic discomfort,uti_grp_3,patient_reported,medium,2 days
+Urinary Tract Infection,burning sensation when urinating with fever,uti_grp_4,patient_reported,medium,1 day
+Hypertension,headache dizziness blurred vision and high blood pressure reading,htn_grp_1,patient_reported,high,3 days
+Hypertension,elevated blood pressure morning headache and chest tightness,htn_grp_2,patient_reported,high,1 week
+Hypertension,dizziness ringing in ears and high blood pressure,htn_grp_3,patient_reported,high,2 days
+Hypertension,blurred vision headache and persistently high bp,htn_grp_4,patient_reported,high,5 days
+Diabetes Alert,excessive thirst frequent urination and unexplained weight loss,dm_grp_1,patient_reported,medium,2 weeks
+Diabetes Alert,increased thirst fatigue blurred vision and frequent urination,dm_grp_2,patient_reported,medium,3 weeks
+Diabetes Alert,dry mouth constant thirst tiredness and high sugar concern,dm_grp_3,patient_reported,medium,10 days
+Diabetes Alert,frequent urination weakness and slow healing,dm_grp_4,patient_reported,medium,2 weeks
+Skin Allergy,itchy red skin rash hives and localized swelling,sa_grp_1,patient_reported,low,2 days
+Skin Allergy,allergic skin bumps itching and redness on arms,sa_grp_2,patient_reported,low,1 day
+Skin Allergy,raised itchy hives redness and skin irritation,sa_grp_3,patient_reported,low,3 days
+Skin Allergy,red patchy rash intense itching after contact,sa_grp_4,patient_reported,low,2 days

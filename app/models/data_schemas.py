@@ -163,3 +163,10 @@ class QuarantineRecordRead(BaseModel):
     reason_detail: str
     redacted_payload_json: str
     created_at: datetime
+
+
+class BatchAnnotationReviewRequest(BaseModel):
+    label_source: str = Field(min_length=2, max_length=80)
+    evidence_reference: str = Field(min_length=3, max_length=500)
+    review_decision: Literal["approved", "rejected", "needs_correction"] = "approved"
+    confidence_notes: Optional[str] = Field(default=None, max_length=1000)

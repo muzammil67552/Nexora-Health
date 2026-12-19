@@ -103,20 +103,17 @@ def test_data_engineering_and_stage1_mlops_pipeline(admin_client, test_env):
     )
     assert llm_resp.status_code == 422
 
-    # 7. Approve records for training and run Stage 1 baseline
-    from sqlmodel import select
-    from app.database.connection import engine
-    from app.models.entities import DatasetRecord
-    from sqlmodel import Session
-
-    with Session(engine) as session:
-        recs = session.exec(
-            select(DatasetRecord).where(DatasetRecord.dataset_version_id == version_id)
-        ).all()
-        for r in recs:
-            r.annotation_status = "approved"
-            session.add(r)
-        session.commit()
+    # 7. Batch-approve records for training and run Stage 1 baseline
+    batch_resp = admin_client.post(
+        f"/api/data/versions/{version_id}/review-batch",
+        json={
+            "label_source": "clinician_reviewed",
+            "evidence_reference": "Pytest QA review protocol",
+            "review_decision": "approved",
+        },
+    )
+    assert batch_resp.status_code == 200
+    assert batch_resp.json()["reviewed_records"] == 6
 
     exp_resp = admin_client.post(
         "/api/mlops/experiments",

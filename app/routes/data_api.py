@@ -12,6 +12,7 @@ from app.database.connection import get_session
 from app.models.data_schemas import (
     AnnotationReviewCreate,
     AnnotationReviewRead,
+    BatchAnnotationReviewRequest,
     DatasetIngestRequest,
     DatasetSourceApproval,
     DatasetSourceCreate,
@@ -28,7 +29,7 @@ from app.models.entities import (
     DatasetVersion,
 )
 from app.repositories.audit_repository import record_audit_event
-from app.utils.security import require_admin_api
+from app.utils.security import require_admin_api, require_clinical_staff_api
 
 
 router = APIRouter(prefix="/api/data", tags=["data-engineering"])
@@ -269,6 +270,74 @@ def approve_dataset_version(
         resource_id=version_obj.id,
     )
     return DatasetVersionRead.model_validate(version_obj)
+
+
+@router.post("/versions/{version_id}/review-batch")
+def batch_review_version_records(
+    version_id: int,
+    payload: BatchAnnotationReviewRequest,
+    session: Session = Depends(get_session),
+    staff: dict[str, str] = Depends(require_clinical_staff_api),
+):
+    version_obj = session.get(DatasetVersion, version_id)
+    if not version_obj:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Dataset version not found")
+
+    disputed_ids = set(
+        session.exec(
+            select(AnnotationReview.record_id).where(AnnotationReview.disagreement_status == "disputed")
+        ).all()
+    )
+    records = session.exec(
+        select(DatasetRecord).where(
+            DatasetRecord.dataset_version_id == version_id,
+            DatasetRecord.annotation_status.in_(["imported", "pending_validation", "pending_annotation"]),
+        )
+    ).all()
+
+    now = datetime.now(timezone.utc)
+    updated_count = 0
+    for rec in records:
+        if rec.id in disputed_ids:
+            continue
+        review = AnnotationReview(
+            record_id=rec.id,
+            annotator_id=staff["username"],
+            reviewer_id=staff["username"],
+            label_assigned=rec.normalized_concept,
+            label_source=payload.label_source,
+            evidence_reference=payload.evidence_reference,
+            confidence_notes=payload.confidence_notes,
+            disagreement_status="none",
+            review_decision=payload.review_decision,
+            revision_number=1,
+            annotated_at=now,
+            reviewed_at=now,
+        )
+        rec.annotation_status = payload.review_decision
+        rec.updated_at = now
+        session.add(review)
+        session.add(rec)
+        updated_count += 1
+
+    if payload.review_decision == "approved" and updated_count > 0:
+        version_obj.annotation_status = "approved"
+        session.add(version_obj)
+
+    session.commit()
+    record_audit_event(
+        session,
+        actor_username=staff["username"],
+        actor_role=staff["role"],
+        action="data.version.review_batch",
+        resource_type="dataset_version",
+        resource_id=version_id,
+    )
+    return {
+        "version_id": version_id,
+        "reviewed_records": updated_count,
+        "decision": payload.review_decision,
+    }
 
 
 @router.post("/records/{record_id}/annotations", response_model=AnnotationReviewRead)
